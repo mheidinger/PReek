@@ -2,24 +2,57 @@ import SwiftUI
 
 struct MainScreen: View {
     @ObservedObject var pullRequestsViewModel: PullRequestsViewModel
+    @ObservedObject var jiraIssuesViewModel: JiraIssuesViewModel
+    @EnvironmentObject private var configViewModel: ConfigViewModel
+    @AppStorage("selectedWorkView") private var selectedView = "pull-requests"
+
+    private var showsJira: Bool {
+        configViewModel.jira.enabled && selectedView == "jira"
+    }
 
     var body: some View {
-        #if os(macOS)
-            VStack {
-                content
-                    .frame(maxHeight: .infinity, alignment: .center)
-
-                StatusBarView(pullRequestsViewModel: pullRequestsViewModel)
-                    .background(.background.opacity(0.7))
-            }
-        #else
-            PullRequestsList(pullRequestsViewModel: pullRequestsViewModel) {
-                if let lastUpdated = pullRequestsViewModel.lastUpdated {
-                    Text("Last updated at \(lastUpdated.formatted(date: .omitted, time: .shortened))")
-                        .frame(maxWidth: .infinity)
+        VStack(spacing: 0) {
+            if configViewModel.jira.enabled {
+                Picker("View", selection: $selectedView) {
+                    Text("Pull Requests").tag("pull-requests")
+                    Text("Jira").tag("jira")
                 }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .padding(.horizontal)
+                .padding(.vertical, 8)
             }
-        #endif
+
+            if showsJira {
+                JiraIssuesView(model: jiraIssuesViewModel)
+            } else {
+                #if os(macOS)
+                    VStack {
+                        content
+                            .frame(maxHeight: .infinity, alignment: .center)
+
+                        StatusBarView(pullRequestsViewModel: pullRequestsViewModel)
+                            .background(.background.opacity(0.7))
+                    }
+                #else
+                    PullRequestsList(pullRequestsViewModel: pullRequestsViewModel) {
+                        if let lastUpdated = pullRequestsViewModel.lastUpdated {
+                            Text("Last updated at \(lastUpdated.formatted(date: .omitted, time: .shortened))")
+                                .frame(maxWidth: .infinity)
+                        }
+                    }
+                #endif
+            }
+        }
+        .onAppear { validateSelection() }
+        .onChange(of: configViewModel.jira.enabled) { _, _ in validateSelection() }
+        .onChange(of: selectedView) { _, _ in validateSelection() }
+    }
+
+    private func validateSelection() {
+        if selectedView != "pull-requests", selectedView != "jira" || !configViewModel.jira.enabled {
+            selectedView = "pull-requests"
+        }
     }
 
     #if os(macOS)
@@ -60,6 +93,7 @@ struct MainScreen: View {
         PullRequest.preview(id: "4", lastUpdated: Calendar.current.date(byAdding: .day, value: -3, to: Date())!),
         PullRequest.preview(id: "5"),
     ])
-    return MainScreen(pullRequestsViewModel: pullRequestsViewModel)
-        .environmentObject(ConfigViewModel())
+    let config = ConfigViewModel()
+    return MainScreen(pullRequestsViewModel: pullRequestsViewModel, jiraIssuesViewModel: JiraIssuesViewModel(config: config, offlineIssues: []))
+        .environmentObject(config)
 }

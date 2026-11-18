@@ -97,22 +97,13 @@ struct StatusBarView: View {
                 .buttonStyle(.borderless)
                 .foregroundStyle(.accent)
                 .help("Show updated pull requests")
-            } else {
-                Text("Last updated at \(pullRequestsViewModel.lastUpdated?.formatted(date: .omitted, time: .shortened) ?? "...")")
-                    .foregroundStyle(.secondary)
             }
-            Group {
-                if pullRequestsViewModel.isRefreshing {
-                    ProgressView()
-                        .scaleEffect(0.6)
-                        .padding(.leading, -4)
-                } else {
-                    StatusBarButton(imageSystemName: "arrow.clockwise.circle", action: pullRequestsViewModel.triggerManualUpdatePullRequests)
-                        .help("Refresh")
-                        .keyboardShortcut("r")
-                }
-            }
-            .frame(width: 25, alignment: .leading)
+            RefreshStatusView(
+                lastUpdated: pullRequestsViewModel.lastUpdated,
+                isRefreshing: pullRequestsViewModel.isRefreshing,
+                showsLastUpdated: pullRequestsViewModel.error == nil && !pullRequestsViewModel.hasPendingDisplayUpdates,
+                refresh: pullRequestsViewModel.triggerManualUpdatePullRequests
+            )
         }
         .padding(.horizontal)
     }

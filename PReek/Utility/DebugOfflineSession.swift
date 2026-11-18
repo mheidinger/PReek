@@ -8,13 +8,15 @@
     final class DebugOfflineSession {
         enum State: String { case loaded, empty, loading, error }
         enum Screen: String { case main, settings, welcome }
+        enum WorkView: String { case pullRequests = "pull-requests", jira }
 
         struct Options {
             var state: State = .loaded
             var screen: Screen = .main
+            var workView: WorkView = .pullRequests
 
             static let usage = """
-            Usage: PReek --debug-offline [--state loaded|empty|loading|error] [--screen main|settings|welcome]
+            Usage: PReek --debug-offline [--state loaded|empty|loading|error] [--screen main|settings|welcome] [--view pull-requests|jira]
                    PReek --debug-offline --help
             Debug only, iOS and macOS. Synthetic data, isolated preferences, no Keychain or live services.
             macOS interactive mode opens a separate window, not the live menu bar app.
@@ -39,6 +41,9 @@
                     case "--screen":
                         guard let screen = Screen(rawValue: value) else { throw Failure(message: usage) }
                         result.screen = screen
+                    case "--view":
+                        guard let view = WorkView(rawValue: value) else { throw Failure(message: usage) }
+                        result.workView = view
                     default:
                         throw Failure(message: usage)
                     }
@@ -59,6 +64,7 @@
         let defaults: UserDefaults
         let store: MemoryConfigStore
         let model: PullRequestsViewModel
+        let jiraModel: JiraIssuesViewModel
         let importData: Data
         let config: ConfigViewModel
         private let domain: String
@@ -77,6 +83,7 @@
             self.defaults = defaults
             defaults.set(true, forKey: "showClosed")
             defaults.set(true, forKey: "showRead")
+            defaults.set(options.workView.rawValue, forKey: "selectedWorkView")
             scratch = FileManager.default.temporaryDirectory.appendingPathComponent(domain, isDirectory: true)
             try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
             try Tips.configure([.datastoreLocation(.url(scratch.appendingPathComponent("Tips")))])
@@ -94,6 +101,20 @@
                 deleteOnlyClosed: true, excludedUsers: ["build-bot", "dependency-bot"]
             )))
             config = ConfigViewModel(store: store)
+            config.jira = JiraConfiguration(
+                enabled: true,
+                serverURL: "https://jira.example.invalid/jira",
+                token: "synthetic-offline-jira-token"
+            )
+            jiraModel = JiraIssuesViewModel(
+                config: config,
+                offlineIssues: options.state == .loaded ? Self.jiraIssues : [],
+                offlineState: .init(
+                    isRefreshing: options.state == .loading,
+                    lastUpdated: options.state == .loading ? nil : Self.referenceDate,
+                    error: options.state == .error ? Failure(message: "Synthetic offline Jira connection failure") : nil
+                )
+            )
             let requests = options.state == .loaded ? Self.pullRequests : []
             let failure = options.state == .error ? Failure(message: "Synthetic offline connection failure") : nil
             let snapshot = PullRequestsViewModel.OfflineSnapshot(
@@ -126,6 +147,31 @@
         }
 
         static let referenceDate = Date(timeIntervalSince1970: 1_577_880_000)
+        static var jiraIssues: [JiraIssue] {
+            [
+                JiraIssue(
+                    id: "10001", key: "DEMO-42",
+                    summary: "Keep pull requests and Jira tickets in one focused workspace",
+                    status: "In Progress",
+                    url: URL(string: "https://jira.example.invalid/jira/browse/DEMO-42")!,
+                    description: "A synthetic ticket for offline UI verification.",
+                    comments: ["Keep the GitHub unread indicator exclusive to pull requests."]
+                ),
+                JiraIssue(
+                    id: "10002", key: "DEMO-108",
+                    summary: "Check a longer ticket title wraps naturally without hiding the status or browser and local agent actions",
+                    status: "Ready for Development",
+                    url: URL(string: "https://jira.example.invalid/jira/browse/DEMO-108")!
+                ),
+                JiraIssue(
+                    id: "10003", key: "OPS-7",
+                    summary: "Resume work in the existing ticket worktree",
+                    status: "To Do",
+                    url: URL(string: "https://jira.example.invalid/jira/browse/OPS-7")!
+                ),
+            ]
+        }
+
         static let viewer = Viewer(login: "reviewer", scopes: nil)
         static var pullRequests: [PullRequest] {
             let repository = Repository(name: "example/PReek", url: URL(string: "https://github.example.invalid/example/PReek")!)

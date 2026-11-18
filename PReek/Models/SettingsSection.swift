@@ -4,6 +4,7 @@
     enum SettingsSection: String, CaseIterable, Identifiable {
         case general
         case github
+        case jira
         case pullRequests = "pull-requests"
         case localActions = "local-actions"
         case about
@@ -16,6 +17,7 @@
             switch self {
             case .general: "General"
             case .github: "GitHub"
+            case .jira: "Jira"
             case .pullRequests: "Pull Requests"
             case .localActions: "Local Actions"
             case .about: "About"
@@ -26,6 +28,7 @@
             switch self {
             case .general: "gearshape"
             case .github: "network"
+            case .jira: "ticket"
             case .pullRequests: "arrow.triangle.pull"
             case .localActions: "terminal"
             case .about: "info.circle"
@@ -36,6 +39,7 @@
             switch self {
             case .general: "Choose how PReek behaves in your menu bar."
             case .github: "Connect your GitHub account and share your configuration with another device."
+            case .jira: "Optionally connect one Jira Data Center account to work on your assigned tickets."
             case .pullRequests: "Manage notification history, retention, and excluded contributors."
             case .localActions: "Configure local worktrees, editors, and saved agent actions."
             case .about: "App information and support."

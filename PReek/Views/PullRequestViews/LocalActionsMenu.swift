@@ -122,7 +122,7 @@
                 }
                 Divider()
                 Button("Custom prompt…") {
-                    LocalAgentPromptWindowController.present(for: pullRequest, actionCompleted: externalActionCompleted)
+                    LocalAgentPromptWindowController.present(for: .pullRequest(pullRequest), localActions: localActions, actionCompleted: externalActionCompleted)
                 }
             } label: {
                 Image(systemName: "chevron.down").frame(width: 13, height: 18)
@@ -142,11 +142,10 @@
 
         private func launch(_ destination: LocalActionsController.Destination) {
             let modifierPressed = NSEvent.modifierFlags.contains(.command)
-            Task {
-                if await localActions.launch(destination, for: pullRequest) {
-                    externalActionCompleted(modifierPressed)
-                }
-            }
+            PullRequestLaunchDialog.present(
+                destination, for: pullRequest, localActions: localActions,
+                modifierPressed: modifierPressed, actionCompleted: externalActionCompleted
+            )
         }
     }
 #endif

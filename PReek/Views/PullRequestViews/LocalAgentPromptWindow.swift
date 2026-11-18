@@ -2,35 +2,91 @@
     import AppKit
     import SwiftUI
 
+    @MainActor
+    enum LocalAgentPromptTarget {
+        case pullRequest(PullRequest)
+        case jira(JiraIssue, JiraConfiguration)
+
+        var identifier: String {
+            switch self {
+            case let .pullRequest(request): "\(request.repository.name) #\(request.number)"
+            case let .jira(issue, _): issue.key
+            }
+        }
+
+        var summary: Text {
+            switch self {
+            case let .pullRequest(request): Text("\(request.repository.name) #\(request.number): \(request.title)")
+            case let .jira(issue, _): Text("\(issue.key): \(issue.summary)")
+            }
+        }
+
+        var safetyMessage: Text {
+            switch self {
+            case .pullRequest:
+                Text("Runs locally in Ghostty. Local changes are preserved unless you explicitly confirm Force Update. The agent is instructed not to push or post to GitHub.")
+            case .jira:
+                Text("Runs locally in Ghostty. Local changes are preserved. The agent is instructed not to push, publish comments, or transition Jira tickets.")
+            }
+        }
+
+        func progress(using controller: LocalActionsController) -> LocalActionProgress? {
+            switch self {
+            case let .pullRequest(request): controller.pullRequestProgress[request.url]
+            case let .jira(issue, _): controller.isPreparingJira(issue) ? .preparing : nil
+            }
+        }
+
+        func isPreparing(using controller: LocalActionsController) -> Bool {
+            progress(using: controller) != nil
+        }
+
+        func launch(_ action: LocalAgentAction, using controller: LocalActionsController) async -> Bool {
+            switch self {
+            case let .pullRequest(request): await controller.launch(.agent(action), for: request)
+            case let .jira(issue, configuration): await controller.launchJira(issue, action: action, configuration: configuration)
+            }
+        }
+
+        func save(_ action: LocalAgentAction, using controller: LocalActionsController) {
+            switch self {
+            case .pullRequest: controller.agentActions.append(action)
+            case .jira: controller.jiraAgentActions.append(action)
+            }
+        }
+    }
+
     /// A separate window remains usable when the MenuBarExtra popover dismisses.
     @MainActor
     final class LocalAgentPromptWindowController: NSWindowController, NSWindowDelegate {
         private static var openWindows: [UUID: LocalAgentPromptWindowController] = [:]
         private let windowID = UUID()
         private var launchTask: Task<Void, Never>?
+        private let localActions: LocalActionsController
 
-        static func present(for pullRequest: PullRequest, actionCompleted: @escaping (Bool) -> Void) {
-            let controller = LocalAgentPromptWindowController(pullRequest: pullRequest, actionCompleted: actionCompleted)
+        static func present(for target: LocalAgentPromptTarget, localActions: LocalActionsController, actionCompleted: @escaping (Bool) -> Void) {
+            let controller = LocalAgentPromptWindowController(target: target, localActions: localActions, actionCompleted: actionCompleted)
             openWindows[controller.windowID] = controller
             controller.showWindow(nil)
             controller.window?.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
         }
 
-        private init(pullRequest: PullRequest, actionCompleted: @escaping (Bool) -> Void) {
+        private init(target: LocalAgentPromptTarget, localActions: LocalActionsController, actionCompleted: @escaping (Bool) -> Void) {
+            self.localActions = localActions
             let window = NSWindow(
                 contentRect: NSRect(x: 0, y: 0, width: 650, height: 490),
                 styleMask: [.titled, .closable, .miniaturizable],
                 backing: .buffered,
                 defer: false
             )
-            window.title = "Local agent — \(pullRequest.repository.name) #\(pullRequest.number)"
+            window.title = "Local agent — \(target.identifier)"
             window.minSize = NSSize(width: 520, height: 400)
             window.isReleasedWhenClosed = false
             super.init(window: window)
             window.delegate = self
-            let content = NSHostingView(rootView: LocalAgentPromptEditor(pullRequest: pullRequest, launch: { [weak self] action, save, modifierPressed in
-                self?.launch(action, for: pullRequest, save: save, modifierPressed: modifierPressed, actionCompleted: actionCompleted)
+            let content = NSHostingView(rootView: LocalAgentPromptEditor(target: target, localActions: localActions, launch: { [weak self] action, save, modifierPressed in
+                self?.launch(action, for: target, save: save, modifierPressed: modifierPressed, actionCompleted: actionCompleted)
             }, close: { [weak self] in
                 self?.close()
             }))
@@ -52,20 +108,20 @@
 
         private func launch(
             _ action: LocalAgentAction,
-            for pullRequest: PullRequest,
+            for target: LocalAgentPromptTarget,
             save: Bool,
             modifierPressed: Bool,
             actionCompleted: @escaping (Bool) -> Void
         ) {
             guard launchTask == nil else { return }
+            let localActions = localActions
             // The window owns preparation; either Cancel or the title-bar close cancels it.
             launchTask = Task { [weak self] in
                 defer { self?.launchTask = nil }
-                let localActions = LocalActionsController.shared
-                guard await localActions.launch(.agent(action), for: pullRequest),
+                guard await target.launch(action, using: localActions),
                       !Task.isCancelled else { return }
                 if save {
-                    localActions.agentActions.append(action)
+                    target.save(action, using: localActions)
                 }
                 actionCompleted(modifierPressed)
                 self?.close()
@@ -74,18 +130,18 @@
     }
 
     @MainActor
-    private struct LocalAgentPromptEditor: View {
-        let pullRequest: PullRequest
+    struct LocalAgentPromptEditor: View {
+        let target: LocalAgentPromptTarget
+        @ObservedObject var localActions: LocalActionsController
         let launch: (LocalAgentAction, Bool, Bool) -> Void
         let close: () -> Void
 
-        @ObservedObject private var localActions = LocalActionsController.shared
         @State private var prompt = ""
         @State private var saveAction = false
         @State private var name = ""
 
         private var canLaunch: Bool {
-            !localActions.isPreparing(pullRequest)
+            !target.isPreparing(using: localActions)
                 && !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 && (!saveAction || !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
@@ -94,7 +150,7 @@
             VStack(alignment: .leading, spacing: 12) {
                 Text("Custom prompt")
                     .font(.title2)
-                Text("\(pullRequest.repository.name) #\(pullRequest.number): \(pullRequest.title)")
+                target.summary
                     .lineLimit(2)
                     .foregroundStyle(.secondary)
                 TextEditor(text: $prompt)
@@ -107,22 +163,19 @@
                     TextField("Action name", text: $name)
                         .textFieldStyle(.roundedBorder)
                 }
-                Text("Runs locally in Ghostty. Local changes are preserved unless you explicitly confirm Force Update. The agent is instructed not to push or post to GitHub.")
+                target.safetyMessage
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 HStack {
+                    if let progress = target.progress(using: localActions) {
+                        LocalActionProgressView(progress: progress)
+                    }
                     Spacer()
                     Button("Cancel", action: close)
                         .keyboardShortcut(.cancelAction)
-                    Button(action: requestLaunch) {
-                        if localActions.isPreparing(pullRequest) {
-                            ProgressView().controlSize(.small)
-                        } else {
-                            Text("Open in Ghostty")
-                        }
-                    }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(!canLaunch)
+                    Button("Open in Ghostty", action: requestLaunch)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(!canLaunch)
                 }
             }
             .padding(20)

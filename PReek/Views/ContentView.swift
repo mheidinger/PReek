@@ -39,15 +39,22 @@ extension EnvironmentValues {
 struct ContentView: View {
     @ObservedObject var pullRequestsViewModel: PullRequestsViewModel
     @ObservedObject var configViewModel: ConfigViewModel
+    @ObservedObject private var jiraIssuesViewModel: JiraIssuesViewModel
     var closeWindow: () -> Void
 
     @State private var showWelcomeScreen: Bool
     @Environment(\.openURL) private var openURL
 
-    init(pullRequestsViewModel: PullRequestsViewModel, configViewModel: ConfigViewModel, closeWindow: @escaping () -> Void) {
+    init(
+        pullRequestsViewModel: PullRequestsViewModel,
+        configViewModel: ConfigViewModel,
+        jiraIssuesViewModel: JiraIssuesViewModel,
+        closeWindow: @escaping () -> Void
+    ) {
         self.pullRequestsViewModel = pullRequestsViewModel
         self.configViewModel = configViewModel
         self.closeWindow = closeWindow
+        self.jiraIssuesViewModel = jiraIssuesViewModel
 
         showWelcomeScreen = configViewModel.token.isEmpty
     }
@@ -73,10 +80,20 @@ struct ContentView: View {
                     }
                 )
             } else {
-                MainScreen(pullRequestsViewModel: pullRequestsViewModel)
+                MainScreen(pullRequestsViewModel: pullRequestsViewModel, jiraIssuesViewModel: jiraIssuesViewModel)
             }
         }
         .environmentObject(configViewModel)
+        .task {
+            if !showWelcomeScreen {
+                jiraIssuesViewModel.start()
+            }
+        }
+        .onChange(of: showWelcomeScreen) { _, welcome in
+            if !welcome {
+                jiraIssuesViewModel.start()
+            }
+        }
         .environment(\.externalActionCompleted, openURLAdditionalAction)
         .environment(\.openURL, OpenURLAction { destination in
             openURL(destination)
@@ -91,5 +108,11 @@ struct ContentView: View {
 #Preview {
     @ObservedObject var pullRequestViewModel = PullRequestsViewModel()
     pullRequestViewModel.triggerUpdatePullRequests()
-    return ContentView(pullRequestsViewModel: pullRequestViewModel, configViewModel: ConfigViewModel(), closeWindow: {})
+    let config = ConfigViewModel()
+    return ContentView(
+        pullRequestsViewModel: pullRequestViewModel,
+        configViewModel: config,
+        jiraIssuesViewModel: JiraIssuesViewModel(config: config, offlineIssues: []),
+        closeWindow: {}
+    )
 }

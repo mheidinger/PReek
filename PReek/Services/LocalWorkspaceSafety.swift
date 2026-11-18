@@ -207,6 +207,16 @@
             }
         }
 
+        /// Ticket-owned checkouts may only be handed off unchanged by the Jira coordinator.
+        static func requirePROwnership(_ workspace: URL, state: URL? = nil) async throws {
+            let registration = try await gitPath(workspace, "--absolute-git-dir")
+            guard !exists(registration.appendingPathComponent("preek-jira-owned")),
+                  state.map({ !exists($0.appendingPathComponent("jira-owned")) }) ?? true
+            else {
+                throw LocalActionError(message: String(localized: "This workspace belongs to Jira. An explicit Jira link, matching repository, and matching branch are required to share it. Nothing was changed."))
+            }
+        }
+
         static let updateOperationMarkers = [
             "locked", "index.lock", "HEAD.lock", "MERGE_HEAD", "MERGE_AUTOSTASH", "AUTO_MERGE",
             "CHERRY_PICK_HEAD", "REVERT_HEAD", "sequencer", "rebase-merge", "rebase-apply",

@@ -12,7 +12,8 @@
             _state = StateObject(wrappedValue: state)
             appDelegate.configure(
                 pullRequestsViewModel: state.pullRequestsViewModel,
-                configViewModel: state.configViewModel
+                configViewModel: state.configViewModel,
+                jiraIssuesViewModel: state.jiraIssuesViewModel
             )
             state.start()
         }
@@ -34,10 +35,16 @@
         private var unreadSubscription: AnyCancellable?
         private var pullRequestsViewModel: PullRequestsViewModel?
         private var configViewModel: ConfigViewModel?
+        private var jiraIssuesViewModel: JiraIssuesViewModel?
 
-        func configure(pullRequestsViewModel: PullRequestsViewModel, configViewModel: ConfigViewModel) {
+        func configure(
+            pullRequestsViewModel: PullRequestsViewModel,
+            configViewModel: ConfigViewModel,
+            jiraIssuesViewModel: JiraIssuesViewModel
+        ) {
             self.pullRequestsViewModel = pullRequestsViewModel
             self.configViewModel = configViewModel
+            self.jiraIssuesViewModel = jiraIssuesViewModel
             let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
             self.statusItem = statusItem
             statusItem.button?.target = self
@@ -59,7 +66,7 @@
         }
 
         private func makePopoverContentViewController() -> NSHostingController<MenuBarContentView> {
-            guard let pullRequestsViewModel, let configViewModel else {
+            guard let pullRequestsViewModel, let configViewModel, let jiraIssuesViewModel else {
                 preconditionFailure(
                     "Menu bar content must be configured before presenting the popover."
                 )
@@ -68,6 +75,7 @@
                 rootView: MenuBarContentView(
                     pullRequestsViewModel: pullRequestsViewModel,
                     configViewModel: configViewModel,
+                    jiraIssuesViewModel: jiraIssuesViewModel,
                     closeWindow: { [weak self] in self?.popover.performClose(nil) }
                 )
             )
@@ -132,6 +140,7 @@
     private struct MenuBarContentView: View {
         @ObservedObject var pullRequestsViewModel: PullRequestsViewModel
         @ObservedObject var configViewModel: ConfigViewModel
+        @ObservedObject var jiraIssuesViewModel: JiraIssuesViewModel
         var closeWindow: () -> Void
         @FocusState private var isContentFocused: Bool
 
@@ -142,8 +151,10 @@
             ContentView(
                 pullRequestsViewModel: pullRequestsViewModel,
                 configViewModel: configViewModel,
+                jiraIssuesViewModel: jiraIssuesViewModel,
                 closeWindow: closeWindow
             )
+            .environment(\.localActionsController, LocalActionsController.shared)
             .frame(width: 600, height: 400)
             .focused($isContentFocused)
             .onAppear { setPresented(true) }

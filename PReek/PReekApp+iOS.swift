@@ -15,6 +15,7 @@
                 ContentView(
                     pullRequestsViewModel: state.pullRequestsViewModel,
                     configViewModel: state.configViewModel,
+                    jiraIssuesViewModel: state.jiraIssuesViewModel,
                     closeWindow: {}
                 )
             }

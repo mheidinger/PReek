@@ -44,14 +44,59 @@
             }
             app.appearance = NSAppearance(named: options.appearance == .light ? .aqua : .darkAqua)
             NSTimeZone.default = TimeZone(secondsFromGMT: 0)!
+            if options.screen == .jiraLaunch {
+                let model = JiraLaunchDialogModel(
+                    issueKey: "TASK-42",
+                    repositories: [URL(fileURLWithPath: "/render.invalid/Repositories/PReek")],
+                    branch: "task-42"
+                )
+                if options.state == .loading {
+                    _ = model.submit()
+                }
+                try render(JiraLaunchDialogView(
+                    model: model,
+                    start: { preconditionFailure("Starting Jira work is forbidden during UI rendering.") },
+                    browse: { preconditionFailure("Browsing repositories is forbidden during UI rendering.") },
+                    cancel: { preconditionFailure("Closing dialogs is forbidden during UI rendering.") }
+                ), options: options, foregroundBefore: foregroundBefore)
+                return
+            }
+            if options.screen == .pullRequestLaunch {
+                let progress: LocalActionProgress = options.state == .loading
+                    ? .preparing
+                    : (options.launchDestination == .editor ? .openingEditor("Fixture Editor") : .startingAgent)
+                try render(PullRequestLaunchProgressView(
+                    pullRequest: DebugOfflineSession.pullRequests[0],
+                    title: options.launchDestination == .editor ? String(localized: "Open in \("Fixture Editor")") : String(localized: "Local agent"),
+                    progress: progress
+                ), options: options, foregroundBefore: foregroundBefore)
+                return
+            }
             let session = try DebugOfflineSession(options: .init(
                 state: DebugOfflineSession.State(rawValue: options.state.rawValue)!,
-                screen: options.screen == .settings ? .settings : .main
+                screen: options.screen == .settings ? .settings : .main,
+                workView: DebugOfflineSession.WorkView(rawValue: options.workView.rawValue)!
             ))
             defer { session.removeDisposablePreferences() }
             let expectedCount = options.state == .loaded ? DebugOfflineSession.pullRequests.count : 0
             guard session.model.pullRequests.count == expectedCount else {
                 throw Failure(message: "The requested pull request fixture was unexpectedly filtered out.")
+            }
+            let expectedJiraCount = options.state == .loaded ? DebugOfflineSession.jiraIssues.count : 0
+            guard session.jiraModel.issues.count == expectedJiraCount else {
+                throw Failure(message: "The requested Jira fixture was unexpectedly changed.")
+            }
+            if options.screen == .agentPrompt {
+                let target: LocalAgentPromptTarget = options.workView == .jira
+                    ? .jira(DebugOfflineSession.jiraIssues[0], session.config.jira)
+                    : .pullRequest(DebugOfflineSession.pullRequests[0])
+                try render(LocalAgentPromptEditor(
+                    target: target,
+                    localActions: session.localActions,
+                    launch: { _, _, _ in preconditionFailure("Agent launches are forbidden during UI rendering.") },
+                    close: { preconditionFailure("Closing prompt windows is forbidden during UI rendering.") }
+                ), options: options, foregroundBefore: foregroundBefore)
+                return
             }
             try render(DebugOfflineRoot(session: session, section: options.section),
                        options: options, foregroundBefore: foregroundBefore)

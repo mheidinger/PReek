@@ -31,7 +31,7 @@
         }
 
         func register(pullRequest: PullRequest, workspace: LocalWorkspaceService.PreparedWorkspace) throws {
-            guard let layout = workspace.layout else { return }
+            guard let layout = workspace.layout, !LocalWorkspaceSafety.exists(workspace.state.appendingPathComponent("jira-owned")) else { return }
             let identity = try LocalWorkspaceService.identity(for: pullRequest.url)
             let path = layout.workspace.path
             var next = registry.workspaces
@@ -62,6 +62,10 @@
             var next = registry.workspaces
             for index in next.indices {
                 let entry = next[index]
+                if LocalWorkspaceSafety.exists(URL(fileURLWithPath: entry.state).appendingPathComponent("jira-owned")) {
+                    next[index].eligibleSince = nil
+                    continue
+                }
                 if tracked[entry.pullRequest] == false {
                     next[index].eligibleSince = nil
                 } else if entry.eligibleSince == nil {
@@ -199,7 +203,7 @@
         }
 
         private static func eligible(_ entry: LocalWorkspaceRegistry.Workspace, now: Date) -> Bool {
-            guard let since = entry.eligibleSince, since.isFinite, since >= 0 else { return false }
+            guard !LocalWorkspaceSafety.exists(URL(fileURLWithPath: entry.state).appendingPathComponent("jira-owned")), let since = entry.eligibleSince, since.isFinite, since >= 0 else { return false }
             return now.timeIntervalSince1970 - since >= 86400
         }
 

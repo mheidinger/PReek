@@ -70,6 +70,7 @@ struct SettingsScreen: View {
         private var iOSContent: some View {
             Form {
                 ConnectionSettingsView(configViewModel: configViewModel, headerLabel: "GitHub Connection")
+                JiraSettingsView(configViewModel: configViewModel)
                 pullRequestSettings
             }
             .formStyle(.grouped)
@@ -150,6 +151,8 @@ struct SettingsScreen: View {
                                 }
                                 .padding(.vertical, 4)
                             }
+                        case .jira:
+                            JiraSettingsView(configViewModel: configViewModel)
                         case .pullRequests:
                             pullRequestSettings
                             ExcludedUsersTable(configViewModel: configViewModel)

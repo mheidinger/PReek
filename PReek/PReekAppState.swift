@@ -6,9 +6,16 @@ import TipKit
 @MainActor
 final class PReekAppState: ObservableObject {
     let pullRequestsViewModel = PullRequestsViewModel()
-    let configViewModel = ConfigViewModel()
+    let configViewModel: ConfigViewModel
+    let jiraIssuesViewModel: JiraIssuesViewModel
 
     private let logger = Logger()
+
+    init() {
+        let config = ConfigViewModel()
+        configViewModel = config
+        jiraIssuesViewModel = JiraIssuesViewModel(config: config)
+    }
 
     func start() {
         #if DEBUG
@@ -26,5 +33,8 @@ final class PReekAppState: ObservableObject {
 
         pullRequestsViewModel.triggerUpdatePullRequests()
         pullRequestsViewModel.startFetchTimer()
+        if !configViewModel.token.isEmpty {
+            jiraIssuesViewModel.start()
+        }
     }
 }

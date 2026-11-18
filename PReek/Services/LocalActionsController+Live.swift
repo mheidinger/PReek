@@ -6,8 +6,29 @@
     @MainActor
     extension LocalActionsController {
         private static let localActionLogger = Logger(subsystem: "de.max-heidinger.PReek", category: "LocalActions")
+        private static let jiraWorkspaces: JiraWorkspaceCoordinator = .init(dependencies: .init(
+            chooseWorkspace: { candidates in
+                let alert = NSAlert()
+                alert.messageText = String(localized: "Choose a linked workspace")
+                alert.informativeText = String(localized: "More than one repository and branch explicitly links this ticket. Select the work you want to resume.")
+                let chooser = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 560, height: 28))
+                chooser.addItems(withTitles: candidates.map { "\($0.workspace) — \($0.branch)" })
+                alert.accessoryView = chooser
+                alert.addButton(withTitle: String(localized: "Resume Workspace"))
+                alert.addButton(withTitle: String(localized: "Cancel"))
+                NSApp.activate(ignoringOtherApps: true)
+                guard alert.runModal() == .alertFirstButtonReturn,
+                      candidates.indices.contains(chooser.indexOfSelectedItem) else { return nil }
+                return candidates[chooser.indexOfSelectedItem]
+            },
+            details: { try await LocalPullRequestAPI.details(for: $0) },
+            evidence: { try await LocalPullRequestAPI.associationDiscussion(for: $0) },
+            existingPullRequests: { LocalActionsCleanup.shared.registry.workspaces },
+            recentRepositories: { LocalActionsController.shared.repositoryMappings.map { URL(fileURLWithPath: $0.path, isDirectory: true) } },
+            reportUnavailablePullRequest: { _ in localActionLogger.notice("Skipped an unverifiable prior PR workspace during Jira association.") }
+        ))
 
-        static let shared = LocalActionsController(
+        static let shared: LocalActionsController = .init(
             defaults: .standard,
             dependencies: Dependencies(
                 discoverEditors: { LocalEditor.discover() },
@@ -86,6 +107,33 @@
                     try await LocalWorkspaceService.shared.forceUpdate(pullRequestURL: request, workspace: workspace) {
                         try await LocalPullRequestAPI.metadata(for: request)
                     }
+                },
+                jira: JiraDependencies(
+                    fetchIssue: { key, configuration in try await JiraService(configuration: configuration).issue(key: key) },
+                    launch: { action, issue, root, executable in
+                        let dialog = JiraLaunchDialog(issueKey: issue.key)
+                        defer { dialog.close() }
+                        guard let workspace = try await jiraWorkspaces.prepare(
+                            issue: issue, root: root,
+                            chooseRepository: { recent, branch in
+                                await dialog.chooseRepository(recent: recent, branch: branch)
+                            }
+                        ) else { return false }
+                        try Task.checkCancellation()
+                        await dialog.startingAgent()
+                        try Task.checkCancellation()
+                        try LocalAgentLauncher.launchJira(issue, action: action, workspace: workspace, executable: executable)
+                        return true
+                    }
+                ),
+                associatedJiraWorkspace: { url in
+                    let configuration = ConfigService.jira
+                    guard configuration.enabled else { return nil }
+                    return try await jiraWorkspaces.associatedWorkspace(for: url, serverURL: configuration.serverURL)
+                },
+                rememberPullRequest: { url, workspace in
+                    guard ConfigService.jira.enabled else { return }
+                    try await jiraWorkspaces.remember(pullRequest: url, workspace: workspace)
                 }
             )
         )

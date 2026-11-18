@@ -65,6 +65,25 @@
             return details
         }
 
+        /// Complete issue discussion is also explicit association evidence, not a key search.
+        static func associationDiscussion(for url: URL) async throws -> String {
+            struct Body: Decodable { let body: String? }
+            let identity = try LocalWorkspaceService.identity(for: url)
+            let path = "repos/\(identity.owner)/\(identity.repository)/issues/\(identity.number)/comments"
+            var next: URL?
+            var seen = Set<URL>()
+            var bodies: [String] = []
+            repeat {
+                let (data, response) = try await GitHubService.localActionRequest(pullRequestURL: url, path: path, pageURL: next)
+                bodies += try JSONDecoder().decode([Body].self, from: data).compactMap(\.body)
+                next = GitHubService.localActionNextPage(response)
+                if let next, !seen.insert(next).inserted {
+                    throw LocalActionError(message: String(localized: "GitHub repeated a discussion pagination URL."))
+                }
+            } while next != nil
+            return bodies.joined(separator: "\n")
+        }
+
         private static func normalizedPath(_ url: URL) -> String {
             url.path.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         }

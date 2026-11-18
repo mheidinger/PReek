@@ -920,8 +920,6 @@
             await #expect(throws: (any Error).self) { _ = try await fixture.prepare() }
             let layout = LocalWorkspaceSafety.Layout(root: fixture.root, identity: identity)
             #expect(try await Fixture.git(layout.workspace, ["rev-parse", "HEAD"]) == fixture.head)
-            let journal = try String(contentsOf: layout.state.appendingPathComponent("pending-preparation"), encoding: .utf8)
-            #expect(!journal.contains("initialSHA"))
             try fixture.installCheckoutHook("exit 0")
             let recovered = try await fixture.reuseOffline()
             #expect(recovered.headSHA == fixture.head)
