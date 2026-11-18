@@ -38,6 +38,12 @@ class ConfigViewModel: ObservableObject {
         }
     }
 
+    @Published var jira: JiraConfiguration {
+        didSet {
+            saveUpdateTrigger.send()
+        }
+    }
+
     @Published var onStartFetchWeeks: Int {
         didSet {
             saveUpdateTrigger.send()
@@ -87,6 +93,7 @@ class ConfigViewModel: ObservableObject {
         useGitHubEnterprise = values.gitHubEnterpriseUrl != nil
         gitHubEnterpriseUrl = values.gitHubEnterpriseUrl ?? ""
         token = values.token ?? ""
+        jira = values.jira
         onStartFetchWeeks = values.onStartFetchWeeks
         deleteAfterWeeks = values.deleteAfterWeeks
         deleteOnlyClosed = values.deleteOnlyClosed
@@ -132,7 +139,8 @@ class ConfigViewModel: ObservableObject {
             excludedUsers: excludedUsers.map { $0.username },
             closeWindowOnLinkClick: closeWindowOnLinkClick,
             markApprovedPullRequestsAsRead: markApprovedPullRequestsAsRead,
-            markMergedPullRequestsAsRead: markMergedPullRequestsAsRead
+            markMergedPullRequestsAsRead: markMergedPullRequestsAsRead,
+            jira: jira
         )
     }
 

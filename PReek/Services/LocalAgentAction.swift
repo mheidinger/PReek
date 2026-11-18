@@ -6,6 +6,7 @@
         enum Kind: String, Codable {
             case review
             case address
+            case implement
             case custom
         }
 
@@ -29,6 +30,14 @@
             LocalAgentAction(name: String(localized: "Address comments"), prompt: """
             Address actionable unresolved feedback in the local worktree. Read unresolved threads with their replies; consult review/discussion files listed in the PR context as needed. Check whether outdated feedback still applies. Run relevant checks; summarize changes, verification, and anything needing a human decision.
             """, kind: .address),
+        ]
+
+        static let jiraDefaults: [LocalAgentAction] = [
+            LocalAgentAction(
+                name: String(localized: "Implement ticket"),
+                prompt: "Implement the attached Jira ticket. First inspect the checkout and repository conventions, preserve all existing work, and clarify genuine requirement ambiguities with the user. Run relevant checks and summarize changes and verification.\n",
+                kind: .implement
+            ),
         ]
     }
 #endif

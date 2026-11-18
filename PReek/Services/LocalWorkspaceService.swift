@@ -186,6 +186,9 @@
             let managedWorkspace = try await LocalWorkspaceSafety.registeredWorktree(
                 clone: repository.clone, branch: identity.branchReference
             )
+            if let managedWorkspace {
+                try await LocalWorkspaceSafety.requirePROwnership(managedWorkspace)
+            }
             let hasManagedWorkspace = managedWorkspace != nil || LocalWorkspaceSafety.exists(
                 LocalWorkspaceSafety.Layout(root: root.resolvingSymlinksInPath(), identity: identity)
                     .state.appendingPathComponent("workspace-name")
@@ -229,6 +232,9 @@
             // Preparation and reuse both hold the same stable-inode operation lock throughout.
             let lock = try LocalWorkspaceLock(state: layout.state)
             defer { withExtendedLifetime(lock) {} }
+            if LocalWorkspaceSafety.exists(layout.workspace) {
+                try await LocalWorkspaceSafety.requirePROwnership(layout.workspace, state: layout.state)
+            }
             try FileManager.default.createDirectory(
                 at: layout.state,
                 withIntermediateDirectories: true,
@@ -279,6 +285,7 @@
             )
             let lock = try LocalWorkspaceLock(state: layout.state)
             defer { withExtendedLifetime(lock) {} }
+            try await LocalWorkspaceSafety.requirePROwnership(workspace.url, state: workspace.state)
             let repository = try await inspectRepository(workspace.clone, identity: identity)
             _ = try LocalWorkspaceSafety.preparedSHA(layout.state)
             try await LocalWorkspaceSafety.validateWorktree(layout.workspace, common: repository.common)
@@ -396,6 +403,7 @@
             }
             let lock = try LocalWorkspaceLock(state: state)
             defer { withExtendedLifetime(lock) {} }
+            try await LocalWorkspaceSafety.requirePROwnership(clone, state: state)
             let head = try await LocalWorkspaceSafety.git(clone, ["rev-parse", "HEAD"])
             func prepared(_ current: String, _ details: Metadata, warning: String? = nil) -> PreparedWorkspace {
                 PreparedWorkspace(
@@ -457,6 +465,7 @@
         }
 
         private func validateExistingCheckout(_ repository: Repository, branch: String, upstream: Upstream?) async throws {
+            try await LocalWorkspaceSafety.requirePROwnership(repository.clone)
             let clone = repository.clone
             guard try await LocalWorkspaceSafety.validateClone(clone) == repository.common,
                   try await checkoutBranch(clone) == branch,
@@ -737,8 +746,6 @@
             let clone: String
             let common: String
             let branch: String
-            // Read legacy two-target journals without writing new intermediate states.
-            var initialSHA: String? = nil
             let headSHA: String
             let baseSHA: String
             var previousPreparedSHA: String? = nil
@@ -775,7 +782,6 @@
                   pending.common == repository.common.path,
                   pending.branch == identity.branchReference,
                   [pending.headSHA, pending.baseSHA].allSatisfy(LocalWorkspaceSafety.validSHA),
-                  pending.initialSHA.map(LocalWorkspaceSafety.validSHA) ?? true,
                   pending.previousPreparedSHA.map(LocalWorkspaceSafety.validSHA) ?? true
             else {
                 throw LocalActionError(message: String(localized: "The pending preparation journal does not match this PR workspace."))
@@ -875,21 +881,8 @@
             // A failed checkout hook may leave edits and descendant commits. Never
             // recreate/reset an existing journal-owned checkout on retry.
             _ = try await LocalWorkspaceSafety.git(workspace, [
-                "merge-base", "--is-ancestor", pending.initialSHA ?? pending.headSHA, "HEAD",
+                "merge-base", "--is-ancestor", pending.headSHA, "HEAD",
             ])
-            let includesHead = try await LocalCommand.run(
-                "/usr/bin/git", ["merge-base", "--is-ancestor", pending.headSHA, "HEAD"], directory: workspace
-            )
-            if includesHead.status == 1 {
-                if let reason = try await LocalWorkspaceSafety.refreshWarning(workspace, common: repository.common) {
-                    throw LocalActionError(message: String(localized: "Pending preparation cannot finish safely: \(reason) Preserve or resolve the local data before retrying."))
-                }
-                _ = try await LocalWorkspaceSafety.git(workspace, [
-                    "merge", "--ff-only", "--no-edit", "--no-overwrite-ignore", pending.headSHA,
-                ])
-            } else if includesHead.status != 0 {
-                throw LocalActionError(message: String(localized: "Could not inspect the pending PR commits: \(includesHead.error)"))
-            }
             guard try await LocalWorkspaceSafety.git(workspace, ["symbolic-ref", "-q", "HEAD"]) == pending.branch else {
                 throw LocalActionError(message: String(localized: "The PR branch changed while finishing preparation. Nothing was overwritten."))
             }

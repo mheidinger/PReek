@@ -42,6 +42,7 @@
 
         var body: some View {
             content
+                .defaultAppStorage(session.defaults)
                 .environment(\.externalActionsAllowed, false)
                 .environment(\.offlineImportData, session.importData)
                 .environment(\.openURL, OpenURLAction { _ in .discarded })
@@ -70,9 +71,14 @@
                     }
                 #endif
             } else {
-                ContentView(pullRequestsViewModel: session.model, configViewModel: session.config, closeWindow: {})
+                ContentView(
+                    pullRequestsViewModel: session.model,
+                    configViewModel: session.config,
+                    jiraIssuesViewModel: session.jiraModel,
+                    closeWindow: {}
+                )
                 #if os(macOS)
-                    .frame(minWidth: 600, minHeight: 400)
+                .frame(minWidth: 600, minHeight: 400)
                 #endif
             }
         }

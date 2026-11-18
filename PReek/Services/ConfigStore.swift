@@ -12,6 +12,7 @@ struct ConfigValues {
     var closeWindowOnLinkClick: Bool
     var markApprovedPullRequestsAsRead: Bool
     var markMergedPullRequestsAsRead: Bool
+    var jira: JiraConfiguration
 
     init(
         token: String? = nil,
@@ -22,7 +23,8 @@ struct ConfigValues {
         excludedUsers: [String] = [],
         closeWindowOnLinkClick: Bool = true,
         markApprovedPullRequestsAsRead: Bool = true,
-        markMergedPullRequestsAsRead: Bool = true
+        markMergedPullRequestsAsRead: Bool = true,
+        jira: JiraConfiguration = JiraConfiguration()
     ) {
         self.token = token
         self.gitHubEnterpriseUrl = gitHubEnterpriseUrl
@@ -33,6 +35,7 @@ struct ConfigValues {
         self.closeWindowOnLinkClick = closeWindowOnLinkClick
         self.markApprovedPullRequestsAsRead = markApprovedPullRequestsAsRead
         self.markMergedPullRequestsAsRead = markMergedPullRequestsAsRead
+        self.jira = jira
     }
 }
 
@@ -60,7 +63,8 @@ final class PersistentConfigStore: ConfigStore {
                 excludedUsers: ConfigService.excludedUsers,
                 closeWindowOnLinkClick: ConfigService.closeWindowOnLinkClick,
                 markApprovedPullRequestsAsRead: ConfigService.markApprovedPullRequestsAsRead,
-                markMergedPullRequestsAsRead: ConfigService.markMergedPullRequestsAsRead
+                markMergedPullRequestsAsRead: ConfigService.markMergedPullRequestsAsRead,
+                jira: ConfigService.jira
             )
         }
         set {
@@ -73,6 +77,7 @@ final class PersistentConfigStore: ConfigStore {
             ConfigService.closeWindowOnLinkClick = newValue.closeWindowOnLinkClick
             ConfigService.markApprovedPullRequestsAsRead = newValue.markApprovedPullRequestsAsRead
             ConfigService.markMergedPullRequestsAsRead = newValue.markMergedPullRequestsAsRead
+            ConfigService.jira = newValue.jira
         }
     }
 

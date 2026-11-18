@@ -7,6 +7,7 @@
             case actionPrompt = "action-prompt.txt"
             case pullRequest = "pull-request.json"
             case issueComments = "issue-comments.json"
+            case jiraIssue = "jira-issue.json"
             case reviews = "reviews.json"
             case reviewThreads = "review-threads.json"
             case instructions = "local-only-instructions.txt"

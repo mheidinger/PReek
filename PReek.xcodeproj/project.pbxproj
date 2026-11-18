@@ -22,6 +22,8 @@
 		6CDC9FB12C75C8FB005FAFFD /* .swiftformat in Resources */ = {isa = PBXBuildFile; fileRef = 6CDC9FB02C75C8FB005FAFFD /* .swiftformat */; };
 		6CFBFDBD2EA7A58400DAD857 /* build-dmg.sh in Resources */ = {isa = PBXBuildFile; fileRef = 6CFBFDBC2EA7A57800DAD857 /* build-dmg.sh */; };
 		6CFE0C732D86FD5C00985A1C /* CodeScanner in Frameworks */ = {isa = PBXBuildFile; platformFilter = ios; productRef = 6CFE0C722D86FD5C00985A1C /* CodeScanner */; };
+		9D42A0B12FCA000100000001 /* KeychainAccess in Frameworks */ = {isa = PBXBuildFile; productRef = 6C232DE62C08C51D00C003B1 /* KeychainAccess */; };
+		9D42A0B12FCA000100000002 /* LinkHeaderParser in Frameworks */ = {isa = PBXBuildFile; productRef = 6C7C4CA02C071A0400B9B4DA /* LinkHeaderParser */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -63,6 +65,8 @@
 				Models/Comment.swift,
 				Models/Commit.swift,
 				Models/Event.swift,
+				Models/JiraConfiguration.swift,
+				Models/JiraIssue.swift,
 				Models/Notification.swift,
 				Models/PullRequest.swift,
 				Models/ReadData.swift,
@@ -72,6 +76,8 @@
 				Models/ShareConfig.swift,
 				Models/User.swift,
 				Models/Viewer.swift,
+				Services/ConfigService.swift,
+				Services/ConfigStore.swift,
 				Services/DtoModelMapper/canMergeEvents.swift,
 				Services/DtoModelMapper/reviewThreadsCommentsToEvents.swift,
 				Services/DtoModelMapper/timelineItemsToEvents.swift,
@@ -83,15 +89,23 @@
 				Services/DtoModelMapper/toUser.swift,
 				Services/DtoModelMapper/toViewer.swift,
 				Services/GitHubGraphQLError.swift,
+				Services/GitHubService.swift,
+				Services/JiraAgentContext.swift,
+				Services/JiraLaunchDialog.swift,
+				Services/JiraService.swift,
+				Services/JiraWorkspaceCoordinator.swift,
 				Services/LocalActionError.swift,
+				Services/LocalActionProgress.swift,
 				Services/LocalActionsCleanup.swift,
 				Services/LocalActionsController.swift,
 				Services/LocalActionURL.swift,
 				Services/LocalAgentAction.swift,
 				Services/LocalAgentCommand.swift,
+				Services/LocalAgentContext.swift,
 				Services/LocalAgentSession.swift,
 				Services/LocalCommand.swift,
 				Services/LocalEditor.swift,
+				Services/LocalPullRequestAPI.swift,
 				Services/LocalWorkspaceLock.swift,
 				Services/LocalWorkspaceRegistry.swift,
 				Services/LocalWorkspaceSafety.swift,
@@ -99,18 +113,22 @@
 				Services/NotificationDto.swift,
 				Services/PullRequestDto.swift,
 				Services/PullRequestsQuery.swift,
+				Services/ViewerQuery.swift,
 				Utility/CaseIterableDefaultsLast.swift,
 				Utility/CodableAppStorage.swift,
 				Utility/dateHelpers.swift,
 				Utility/DisableAutocapitalization.swift,
 				Utility/generateJsonQrCode.swift,
 				Utility/IfStringInterpolation.swift,
+				Utility/KeychainStorage.swift,
 				Utility/mergeArray.swift,
 				Utility/PullRequestListFilter.swift,
 				Utility/PullRequestPresentationState.swift,
 				Utility/PullRequestUnreadCalculator.swift,
 				Utility/systemColors.swift,
 				Utility/UIRenderOptions.swift,
+				ViewModel/ConfigViewModel.swift,
+				ViewModel/JiraIssuesViewModel.swift,
 			);
 			target = 6C1CB6CD2C920E2E00305288 /* PReekTests */;
 		};
@@ -139,6 +157,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				6C1CB6FB2C921D6500305288 /* MarkdownUI in Frameworks */,
+				9D42A0B12FCA000100000001 /* KeychainAccess in Frameworks */,
+				9D42A0B12FCA000100000002 /* LinkHeaderParser in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -206,6 +226,8 @@
 			name = PReekTests;
 			packageProductDependencies = (
 				6C1CB6FA2C921D6500305288 /* MarkdownUI */,
+				6C232DE62C08C51D00C003B1 /* KeychainAccess */,
+				6C7C4CA02C071A0400B9B4DA /* LinkHeaderParser */,
 			);
 			productName = PReekTests;
 			productReference = 6C1CB6CE2C920E2E00305288 /* PReekTests.xctest */;

@@ -20,6 +20,13 @@
         private enum Handoff {
             case editor(LocalEditor)
             case agent(LocalAgentAction, executable: String)
+
+            var progress: LocalActionProgress {
+                switch self {
+                case let .editor(editor): .openingEditor(editor.name)
+                case .agent: .startingAgent
+                }
+            }
         }
 
         enum WorkspaceUpdateChoice {
@@ -38,10 +45,23 @@
             var chooseWorkspaceUpdate: (_ warning: String, _ canForceUpdate: Bool) -> WorkspaceUpdateChoice
             var confirmForceUpdate: (URL) -> Bool
             var forceUpdateWorkspace: (URL, LocalWorkspaceService.PreparedWorkspace) async throws -> LocalWorkspaceService.PreparedWorkspace
+            var jira: JiraDependencies? = nil
+            var associatedJiraWorkspace: (URL) async throws -> LocalWorkspaceService.PreparedWorkspace? = { _ in nil }
+            var rememberPullRequest: (URL, LocalWorkspaceService.PreparedWorkspace) async throws -> Void = { _, _ in }
+        }
+
+        struct JiraDependencies {
+            var fetchIssue: (String, JiraConfiguration) async throws -> JiraIssue
+            /// Includes the repository/branch dialog, workspace preparation, and agent handoff.
+            var launch: (LocalAgentAction, JiraIssue, URL, String) async throws -> Bool
         }
 
         @Published var agentActions: [LocalAgentAction] {
             didSet { persist(agentActions, key: .actions) }
+        }
+
+        @Published var jiraAgentActions: [LocalAgentAction] {
+            didSet { persist(jiraAgentActions, key: .jiraActions) }
         }
 
         @Published var workspacePath: String {
@@ -61,7 +81,8 @@
             didSet { persist(repositoryMappings, key: .repositoryMappings) }
         }
 
-        @Published private(set) var preparingPullRequests: Set<URL> = []
+        @Published private(set) var pullRequestProgress: [URL: LocalActionProgress] = [:]
+        @Published private(set) var preparingJiraIssues: Set<URL> = []
 
         private let defaults: UserDefaults
 
@@ -70,8 +91,8 @@
         init(defaults: UserDefaults, dependencies: Dependencies) {
             self.defaults = defaults
             self.dependencies = dependencies
-            Preference.migrate(in: defaults)
             agentActions = Self.decode([LocalAgentAction].self, from: defaults, key: .actions) ?? LocalAgentAction.defaults
+            jiraAgentActions = Self.decode([LocalAgentAction].self, from: defaults, key: .jiraActions) ?? LocalAgentAction.jiraDefaults
             repositoryMappings = Self.decode([LocalRepositoryMapping].self, from: defaults, key: .repositoryMappings) ?? []
             workspacePath = defaults.string(forKey: Preference.workspacePath.key)
                 ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".preek").path
@@ -104,6 +125,14 @@
             agentActions.removeAll { $0.id == id && $0.kind == .custom }
         }
 
+        func addJiraAgentAction() {
+            jiraAgentActions.append(LocalAgentAction(name: String(localized: "Custom action"), prompt: "", kind: .custom))
+        }
+
+        func removeJiraAgentAction(id: UUID) {
+            jiraAgentActions.removeAll { $0.id == id && $0.kind == .custom }
+        }
+
         func removeRepositoryMapping(id: String) {
             repositoryMappings.removeAll { $0.id == id }
         }
@@ -113,13 +142,46 @@
         }
 
         func isPreparing(_ pullRequest: PullRequest) -> Bool {
-            preparingPullRequests.contains(pullRequest.url)
+            pullRequestProgress[pullRequest.url] != nil
+        }
+
+        func isPreparingJira(_ issue: JiraIssue) -> Bool {
+            preparingJiraIssues.contains(issue.url)
+        }
+
+        @discardableResult
+        func launchJira(_ issue: JiraIssue, action: LocalAgentAction, configuration: JiraConfiguration) async -> Bool {
+            guard let jira = dependencies.jira, configuration.enabled,
+                  preparingJiraIssues.insert(issue.url).inserted else { return false }
+            defer { preparingJiraIssues.remove(issue.url) }
+            await Task.yield()
+            do {
+                try Task.checkCancellation()
+                guard case let .agent(_, executable) = try resolve(.agent(action)) else { return false }
+                let fresh = try await jira.fetchIssue(issue.key, configuration)
+                try Task.checkCancellation()
+                guard fresh.key == issue.key,
+                      let canonical = JiraWorkspaceCoordinator.canonicalTicketURL(issue.url),
+                      JiraWorkspaceCoordinator.canonicalTicketURL(fresh.url) == canonical
+                else {
+                    throw LocalActionError(message: String(localized: "Jira returned a different issue. Nothing was changed."))
+                }
+                let root = try URL(fileURLWithPath: expandedAbsolutePath(workspacePath, label: String(localized: "Workspace root")), isDirectory: true)
+                let launched = try await jira.launch(action, fresh, root, executable)
+                try Task.checkCancellation()
+                return launched
+            } catch {
+                guard !Task.isCancelled, !(error is CancellationError) else { return false }
+                dependencies.showError(error)
+                return false
+            }
         }
 
         @discardableResult
         func launch(_ destination: Destination, for pullRequest: PullRequest) async -> Bool {
-            guard preparingPullRequests.insert(pullRequest.url).inserted else { return false }
-            defer { preparingPullRequests.remove(pullRequest.url) }
+            guard pullRequestProgress[pullRequest.url] == nil else { return false }
+            pullRequestProgress[pullRequest.url] = .preparing
+            defer { pullRequestProgress.removeValue(forKey: pullRequest.url) }
             // Let SwiftUI display the busy state before validation or a folder picker.
             await Task.yield()
 
@@ -143,6 +205,10 @@
                         try Task.checkCancellation()
                     }
                 }
+                pullRequestProgress[pullRequest.url] = handoff.progress
+                // Paint the handoff state before opening an application or running AppleScript.
+                await Task.yield()
+                try Task.checkCancellation()
                 switch handoff {
                 case let .editor(editor):
                     try await dependencies.openEditor(editor, workspace.url)
@@ -179,6 +245,9 @@
         }
 
         private func prepareWorkspace(for pullRequest: PullRequest) async throws -> LocalWorkspaceService.PreparedWorkspace? {
+            if let associated = try await dependencies.associatedJiraWorkspace(pullRequest.url) {
+                return associated
+            }
             let identity = try LocalWorkspaceService.identity(for: pullRequest.url)
             let root = try URL(fileURLWithPath: expandedAbsolutePath(workspacePath, label: String(localized: "Workspace root")), isDirectory: true)
             var candidate = repositoryMappings.first(where: { $0.id == identity.repositoryKey })
@@ -201,6 +270,7 @@
                     try await dependencies.registerWorkspace(pullRequest, workspace)
                 }
                 try Task.checkCancellation()
+                try await dependencies.rememberPullRequest(pullRequest.url, workspace)
                 return workspace
             }
             return nil
@@ -232,21 +302,10 @@
         }
 
         enum Preference: String {
-            case actions, workspacePath, ompPath, editorID, repositoryMappings, automaticCleanup
+            case actions, jiraActions, workspacePath, ompPath, editorID, repositoryMappings, automaticCleanup
 
             var key: String {
                 "localActions.\(rawValue)"
-            }
-
-            /// One-time cutover; preserve existing choices without retaining old preference aliases.
-            static func migrate(in defaults: UserDefaults) {
-                for preference in [Preference.actions, .workspacePath, .ompPath, .editorID, .repositoryMappings] {
-                    let oldKey = "localAgent.\(preference.rawValue)"
-                    if defaults.object(forKey: preference.key) == nil, let value = defaults.object(forKey: oldKey) {
-                        defaults.set(value, forKey: preference.key)
-                    }
-                    defaults.removeObject(forKey: oldKey)
-                }
             }
         }
 

@@ -126,6 +126,43 @@
             }
         }
 
+        @Test(arguments: [false, true], [false, true])
+        func progressSurvivesPreparationAndApplicationHandoff(openEditor: Bool, handoffFails: Bool) async throws {
+            let fixture = try Fixture(updateWarning: nil)
+            defer { fixture.removePreferences() }
+            let preparation = Preparation()
+            let handoff = Preparation()
+            let editor = LocalEditor(
+                id: "test.editor", name: "Test Editor",
+                applicationURL: URL(fileURLWithPath: "/Applications/Test Editor.app"), icon: NSImage()
+            )
+            let controller = fixture.controller {
+                $0.discoverEditors = { [editor] }
+                $0.prepareWorkspace = { _, _, _ in try await preparation.suspend() }
+                $0.openEditor = { _, _ in _ = try await handoff.suspend() }
+                $0.launchAgent = { _, _, _, _ in _ = try await handoff.suspend() }
+            }
+            let destination: LocalActionsController.Destination = openEditor ? .editor : .agent(fixture.action)
+            let task = Task { await controller.launch(destination, for: fixture.request) }
+            await preparation.waitUntilStarted()
+            #expect(controller.pullRequestProgress[fixture.request.url] == .preparing)
+            #expect(await controller.launch(destination, for: fixture.request) == false)
+            preparation.continuation?.resume(returning: fixture.workspace)
+            await handoff.waitUntilStarted()
+            #expect(controller.pullRequestProgress[fixture.request.url] == (openEditor ? .openingEditor(editor.name) : .startingAgent))
+            #expect(controller.isPreparing(fixture.request))
+            #expect(await controller.launch(destination, for: fixture.request) == false)
+            if handoffFails {
+                handoff.continuation?.resume(throwing: URLError(.cannotConnectToHost))
+            } else {
+                handoff.continuation?.resume(returning: fixture.workspace)
+            }
+            #expect(await task.value == !handoffFails)
+            #expect(controller.pullRequestProgress[fixture.request.url] == nil)
+            #expect(!controller.isPreparing(fixture.request))
+            #expect(fixture.errors.count == (handoffFails ? 1 : 0))
+        }
+
         @Test(arguments: [false, true])
         func cancellationDuringPreparationPreventsHandoffAndClearsBusyState(transportThrows: Bool) async throws {
             let fixture = try Fixture()
@@ -471,6 +508,171 @@
             #expect(fixture.destructiveCalls == 0)
             #expect(fixture.errors.isEmpty)
             #expect(!controller.isPreparing(fixture.request))
+        }
+
+        @Test func jiraActionsPersistSeparatelyAndRetainExistingPRPreferences() throws {
+            let fixture = try Fixture()
+            defer { fixture.removePreferences() }
+            var savedPR = LocalAgentAction.defaults
+            savedPR[0].prompt = "My existing PR review instructions"
+            savedPR.append(fixture.action)
+            try fixture.defaults.set(JSONEncoder().encode(savedPR), forKey: "localActions.actions")
+            let controller = fixture.controller()
+            #expect(controller.agentActions == savedPR)
+            #expect(controller.jiraAgentActions == LocalAgentAction.jiraDefaults)
+            #expect(controller.jiraAgentActions.map(\.kind) == [.implement])
+            controller.jiraAgentActions[0].prompt = "My Jira implementation instructions"
+            controller.addJiraAgentAction()
+            let customID = try #require(controller.jiraAgentActions.last?.id)
+            controller.jiraAgentActions[1].prompt = "Investigate without implementing"
+            let savedJira = controller.jiraAgentActions
+            let restored = fixture.controller()
+            #expect(restored.agentActions == savedPR)
+            #expect(restored.jiraAgentActions == savedJira)
+            restored.removeJiraAgentAction(id: savedJira[0].id)
+            #expect(restored.jiraAgentActions == savedJira)
+            restored.removeJiraAgentAction(id: customID)
+            #expect(restored.jiraAgentActions == [savedJira[0]])
+            #expect(fixture.controller().jiraAgentActions == [savedJira[0]])
+            #expect(fixture.controller().agentActions == savedPR)
+        }
+
+        @Test func jiraEmptyPromptIsRejectedBeforeFetchingOrLaunching() async throws {
+            let fixture = try Fixture()
+            defer { fixture.removePreferences() }
+            let issue = try JiraIssue(id: "jira", key: "TASK-1", summary: "Ticket", status: "Open", url: #require(URL(string: "https://jira.invalid/browse/TASK-1")))
+            let controller = fixture.controller {
+                $0.jira = .init(
+                    fetchIssue: { _, _ in Issue.record("Empty prompt fetched an issue"); return issue },
+                    launch: { _, _, _, _ in Issue.record("Empty prompt launched an agent"); return true }
+                )
+            }
+            let action = LocalAgentAction(name: "Empty", prompt: " \r\n\t", kind: .custom)
+            #expect(await controller.launchJira(issue, action: action, configuration: JiraConfiguration(enabled: true)) == false)
+            #expect(fixture.errors.count == 1)
+            #expect(!controller.isPreparingJira(issue))
+        }
+
+        @Test func jiraLaunchUsesFreshContextAndClearsBusyState() async throws {
+            let fixture = try Fixture(existingCheckout: true, updateWarning: nil)
+            defer { fixture.removePreferences() }
+            let issue = try JiraIssue(id: "jira", key: "TASK-1", summary: "Old", status: "Open", url: #require(URL(string: "https://jira.invalid/browse/TASK-1")))
+            let fresh = JiraIssue(id: "jira", key: "TASK-1", summary: "Fresh", status: "In Progress", url: issue.url, description: "Fresh details", comments: ["Latest"])
+            let action = LocalAgentAction(name: "Investigate", prompt: "  Inspect café 🐛\r\nDo not implement.\n\n", kind: .custom)
+            var launches = 0
+            var controller: LocalActionsController!
+            controller = fixture.controller {
+                $0.jira = .init(
+                    fetchIssue: { key, configuration in
+                        #expect(key == issue.key)
+                        #expect(configuration.enabled)
+                        #expect(controller.isPreparingJira(issue))
+                        #expect(await controller.launchJira(issue, action: action, configuration: configuration) == false)
+                        return fresh
+                    },
+                    launch: { chosenAction, fetched, _, executable in
+                        #expect(chosenAction == action)
+                        #expect(Data(chosenAction.prompt.utf8) == Data(action.prompt.utf8))
+                        #expect(fetched == fresh)
+                        #expect(executable == "/opt/homebrew/bin/omp")
+                        #expect(controller.isPreparingJira(issue))
+                        launches += 1
+                        return true
+                    }
+                )
+            }
+            #expect(await controller.launchJira(issue, action: action, configuration: JiraConfiguration(enabled: true)) == true)
+            #expect(launches == 1)
+            #expect(!controller.isPreparingJira(issue))
+            #expect(fixture.errors.isEmpty)
+            #expect(fixture.registrations.isEmpty)
+        }
+
+        @Test func jiraLaunchIsDisabledWithoutInjectedBoundariesOrEnabledConnection() async throws {
+            let fixture = try Fixture()
+            defer { fixture.removePreferences() }
+            let issue = try JiraIssue(id: "jira", key: "TASK-1", summary: "Ticket", status: "Open", url: #require(URL(string: "https://jira.invalid/browse/TASK-1")))
+            let offline = fixture.controller()
+            #expect(await offline.launchJira(issue, action: fixture.action, configuration: JiraConfiguration(enabled: true)) == false)
+            let disabled = fixture.controller {
+                $0.jira = .init(
+                    fetchIssue: { _, _ in Issue.record("Disabled Jira fetched an issue"); return issue },
+                    launch: { _, _, _, _ in Issue.record("Disabled Jira launched local work"); return false }
+                )
+            }
+            #expect(await disabled.launchJira(issue, action: fixture.action, configuration: JiraConfiguration()) == false)
+            #expect(!disabled.isPreparingJira(issue))
+            #expect(fixture.errors.isEmpty)
+        }
+
+        @Test(arguments: [false, true])
+        func jiraStaysBusyUntilAgentHandoffFinishes(cancel: Bool) async throws {
+            let fixture = try Fixture()
+            defer { fixture.removePreferences() }
+            let issue = try JiraIssue(id: "jira", key: "TASK-1", summary: "Ticket", status: "Open", url: #require(URL(string: "https://jira.invalid/browse/TASK-1")))
+            let gate = Preparation()
+            var launches = 0
+            let controller = fixture.controller {
+                $0.jira = .init(
+                    fetchIssue: { _, _ in issue },
+                    launch: { _, _, _, _ in
+                        launches += 1
+                        _ = try await gate.suspend()
+                        return true
+                    }
+                )
+            }
+            let task = Task { await controller.launchJira(issue, action: fixture.action, configuration: JiraConfiguration(enabled: true)) }
+            await gate.waitUntilStarted()
+            #expect(controller.isPreparingJira(issue))
+            #expect(await controller.launchJira(issue, action: fixture.action, configuration: JiraConfiguration(enabled: true)) == false)
+            #expect(launches == 1)
+            if cancel {
+                task.cancel()
+            }
+            gate.continuation?.resume(returning: fixture.workspace)
+            #expect(await task.value == !cancel)
+            #expect(!controller.isPreparingJira(issue))
+            #expect(fixture.errors.isEmpty)
+        }
+
+        @Test func jiraDialogRequiresSelectionAndPreventsDuplicateSubmissionThroughHandoff() throws {
+            let repository = URL(fileURLWithPath: "/fixture.invalid/clone")
+            let model = JiraLaunchDialogModel(issueKey: "TASK-42", repositories: [], branch: "task-42")
+            #expect(model.submit() == nil)
+            model.repositories = [repository]
+            model.selectedRepository = repository
+            model.branch = "  "
+            #expect(model.submit() == nil)
+            model.branch = "feature/task-42"
+            let selection = try #require(model.submit())
+            #expect(selection.clone == repository)
+            #expect(selection.branch == "feature/task-42")
+            #expect(model.phase == .preparing)
+            #expect(model.isBusy)
+            #expect(!model.canSubmit)
+            #expect(model.submit() == nil)
+            model.startingAgent()
+            #expect(model.phase == .starting)
+            #expect(model.isBusy)
+            #expect(model.submit() == nil)
+        }
+
+        @Test func associatedTicketWorkspaceBypassesPRPreparationRegistrationAndForceUpdate() async throws {
+            let fixture = try Fixture(existingCheckout: true, updateWarning: nil)
+            defer { fixture.removePreferences() }
+            let controller = fixture.controller {
+                $0.associatedJiraWorkspace = { url in
+                    #expect(url == fixture.request.url)
+                    return fixture.workspace
+                }
+                $0.prepareWorkspace = { _, _, _ in Issue.record("Associated Jira worktree was refreshed"); return fixture.workspace }
+                $0.chooseRepository = { _, _, _ in Issue.record("Associated Jira worktree requested a PR clone"); return nil }
+            }
+            #expect(await controller.launch(.agent(fixture.action), for: fixture.request))
+            #expect(fixture.handoffs.count == 1)
+            #expect(fixture.registrations.isEmpty)
+            #expect(fixture.destructiveCalls == 0)
         }
     }
 #endif

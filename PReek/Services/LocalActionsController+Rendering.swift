@@ -35,6 +35,20 @@
                     kind: .custom
                 ),
             ]
+            let jiraActions = [
+                LocalAgentAction(
+                    id: UUID(uuidString: "00000000-0000-4000-8000-000000000004")!,
+                    name: "Implement ticket",
+                    prompt: "Implement the attached Jira ticket while preserving local changes. Run relevant checks and summarize the result.",
+                    kind: .implement
+                ),
+                LocalAgentAction(
+                    id: UUID(uuidString: "00000000-0000-4000-8000-000000000005")!,
+                    name: "Investigate ticket",
+                    prompt: "Investigate the attached Jira ticket and propose a plan without modifying files or transitioning the ticket.",
+                    kind: .custom
+                ),
+            ]
             let mappings = [
                 LocalRepositoryMapping(
                     id: "github.invalid/example/preek",
@@ -44,6 +58,7 @@
             do {
                 let encoder = JSONEncoder()
                 try defaults.set(encoder.encode(actions), forKey: Preference.actions.key)
+                try defaults.set(encoder.encode(jiraActions), forKey: Preference.jiraActions.key)
                 try defaults.set(encoder.encode(mappings), forKey: Preference.repositoryMappings.key)
             } catch {
                 fatalError("Could not encode local actions rendering fixtures: \(error)")

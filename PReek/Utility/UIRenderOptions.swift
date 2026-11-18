@@ -2,14 +2,18 @@
     import Foundation
 
     struct UIRenderOptions {
-        enum Screen: String { case settings, main }
+        enum Screen: String { case settings, main, jiraLaunch = "jira-launch", agentPrompt = "agent-prompt", pullRequestLaunch = "pr-launch" }
         enum MainState: String { case loaded, empty, loading, error }
         enum Appearance: String { case light, dark }
+        enum WorkView: String { case pullRequests = "pull-requests", jira }
+        enum LaunchDestination: String { case editor, agent }
 
         let screen: Screen
         let section: SettingsSection
         let state: MainState
         let appearance: Appearance
+        let workView: WorkView
+        let launchDestination: LaunchDestination
         let width: Int
         let height: Int
         let scale: Int
@@ -17,13 +21,18 @@
 
         static let usage = """
         Usage:
-          PReek --render-ui settings --section general|github|pull-requests|local-actions|about --output PATH.png
-          PReek --render-ui main --state loaded|empty|loading|error --output PATH.png
+          PReek --render-ui settings --section general|github|jira|pull-requests|local-actions|about --output PATH.png
+          PReek --render-ui main --view pull-requests|jira --state loaded|empty|loading|error --output PATH.png
+          PReek --render-ui jira-launch --state loaded|loading --output PATH.png
+          PReek --render-ui agent-prompt --view pull-requests|jira --output PATH.png
+          PReek --render-ui pr-launch --destination editor|agent --state loading|loaded --output PATH.png
           PReek --render-ui --help
 
         Options: --appearance light|dark, --width POINTS, --height POINTS, --scale 1|2|3
-        Defaults: light appearance, 2x scale; settings 900x680, main 600x400 points.
-        Settings require at least 780x560 points. Dimensions must be at most 4096 points.
+        Defaults: light appearance, 2x scale; settings 900x680, main 600x400, jira-launch 620x360, agent-prompt 650x490, pr-launch 560x220 points.
+        Jira-launch states: loaded shows repository/branch choices; loading shows workspace preparation.
+        PR-launch states: loading shows workspace preparation; loaded shows editor/agent handoff (default: agent).
+        Settings require at least 780x560 points; jira-launch requires 560x320; agent-prompt requires 650x490; pr-launch requires 480x180. Dimensions must be at most 4096 points.
         Debug/macOS only. Renders synthetic data off-screen; never launches the normal app.
         Native materials are not compositor screenshots: sidebar selection and switch tint can differ.
         Use an isolated macOS desktop to verify those effects, focus, menus, and dismissal.
@@ -42,7 +51,7 @@
             else {
                 throw InvalidRequest(message: usage)
             }
-            let allowed = Set(["--section", "--state", "--appearance", "--width", "--height", "--scale", "--output"])
+            let allowed = Set(["--section", "--state", "--view", "--destination", "--appearance", "--width", "--height", "--scale", "--output"])
             var values: [String: String] = [:]
             var index = 2
             while index < arguments.count {
@@ -60,15 +69,23 @@
                 throw InvalidRequest(message: "--output PATH.png is required.")
             }
             guard screen == .settings || values["--section"] == nil,
-                  screen == .main || values["--state"] == nil
+                  screen != .settings || values["--state"] == nil,
+                  screen != .agentPrompt || values["--state"] == nil,
+                  screen == .main || screen == .agentPrompt || values["--view"] == nil,
+                  screen == .pullRequestLaunch || values["--destination"] == nil
             else {
-                throw InvalidRequest(message: "--section is only for settings; --state is only for main.")
+                throw InvalidRequest(message: "--section is only for settings; --state is only for main, jira-launch or pr-launch; --view is only for main or agent-prompt; --destination is only for pr-launch.")
             }
             guard let section = SettingsSection(rawValue: values["--section"] ?? "general"),
                   let state = MainState(rawValue: values["--state"] ?? "loaded"),
-                  let appearance = Appearance(rawValue: values["--appearance"] ?? "light")
+                  let appearance = Appearance(rawValue: values["--appearance"] ?? "light"),
+                  let workView = WorkView(rawValue: values["--view"] ?? "pull-requests"),
+                  let launchDestination = LaunchDestination(rawValue: values["--destination"] ?? "agent")
             else {
-                throw InvalidRequest(message: "Unknown section, state, or appearance.\n\(usage)")
+                throw InvalidRequest(message: "Unknown section, state, view, destination, or appearance.\n\(usage)")
+            }
+            guard (screen != .jiraLaunch && screen != .pullRequestLaunch) || state == .loaded || state == .loading else {
+                throw InvalidRequest(message: "Launch dialogs support only loaded and loading states.")
             }
             func number(_ key: String, fallback: Int, range: ClosedRange<Int>) throws -> Int {
                 guard let string = values[key] else { return fallback }
@@ -77,11 +94,25 @@
                 }
                 return value
             }
-            let width = try number("--width", fallback: screen == .settings ? 900 : 600, range: (screen == .settings ? 780 : 1) ... 4096)
-            let height = try number("--height", fallback: screen == .settings ? 680 : 400, range: (screen == .settings ? 560 : 1) ... 4096)
+            let dimensions: (width: Int, height: Int, minimumWidth: Int, minimumHeight: Int)
+            switch screen {
+            case .settings:
+                dimensions = (900, 680, 780, 560)
+            case .main:
+                dimensions = (600, 400, 1, 1)
+            case .jiraLaunch:
+                dimensions = (620, 360, 560, 320)
+            case .agentPrompt:
+                dimensions = (650, 490, 650, 490)
+            case .pullRequestLaunch:
+                dimensions = (560, 220, 480, 180)
+            }
+            let width = try number("--width", fallback: dimensions.width, range: dimensions.minimumWidth ... 4096)
+            let height = try number("--height", fallback: dimensions.height, range: dimensions.minimumHeight ... 4096)
             let scale = try number("--scale", fallback: 2, range: 1 ... 3)
             return UIRenderOptions(
-                screen: screen, section: section, state: state, appearance: appearance,
+                screen: screen, section: section, state: state, appearance: appearance, workView: workView,
+                launchDestination: launchDestination,
                 width: width, height: height, scale: scale,
                 output: URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
             )

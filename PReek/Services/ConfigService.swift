@@ -7,6 +7,27 @@ class ConfigService {
 
     @OptionalKeychainStorage("gitHubEnterpriseUrl") static var gitHubEnterpriseUrl: String? = nil
     @OptionalKeychainStorage("token") static var token: String? = nil
+    @OptionalKeychainStorage("jiraServerURL") private static var jiraServerURL: String? = nil
+    @OptionalKeychainStorage("jiraToken") private static var jiraToken: String? = nil
+    @OptionalKeychainStorage("jiraJQL") private static var jiraJQL: String? = nil
+    @AppStorage("jiraEnabled") private static var jiraEnabled = false
+
+    static var jira: JiraConfiguration {
+        get {
+            JiraConfiguration(
+                enabled: jiraEnabled,
+                serverURL: jiraServerURL ?? "",
+                token: jiraToken ?? "",
+                jql: jiraJQL ?? JiraConfiguration.defaultJQL
+            )
+        }
+        set {
+            jiraServerURL = newValue.serverURL
+            jiraToken = newValue.token
+            jiraJQL = newValue.jql
+            jiraEnabled = newValue.enabled
+        }
+    }
 
     @AppStorage("onStartFetchWeeks") static var onStartFetchWeeks: Int = 1
     @AppStorage("deleteAfterWeeks") static var deleteAfterWeeks: Int = 1

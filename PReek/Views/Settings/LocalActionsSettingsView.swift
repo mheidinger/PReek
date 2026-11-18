@@ -61,10 +61,13 @@
             .disabled(localActions.installedEditors.isEmpty)
         }
 
+        @ViewBuilder
         private var agentSettings: some View {
-            Section("Saved local agent actions") {
+            Section("Local agent") {
                 TextField("OMP executable", text: $localActions.ompPath)
                     .help("The OMP executable path, normally /opt/homebrew/bin/omp, or a command on your login shell's PATH.")
+            }
+            Section("Pull request actions") {
                 ForEach($localActions.agentActions) { $action in
                     LocalAgentActionSettingsRow(action: $action) {
                         localActions.removeAgentAction(id: action.id)
@@ -74,6 +77,22 @@
                     localActions.addAgentAction()
                 }
                 Text("Saved actions launch with one click from a pull request. Prompts are editable and saved automatically. All actions are instructed to preserve local changes and never push or post to GitHub.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text("These actions are available only for pull requests and are separate from Jira ticket actions.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Section("Jira ticket actions") {
+                ForEach($localActions.jiraAgentActions) { $action in
+                    LocalAgentActionSettingsRow(action: $action) {
+                        localActions.removeJiraAgentAction(id: action.id)
+                    }
+                }
+                Button("Add action", systemImage: "plus") {
+                    localActions.addJiraAgentAction()
+                }
+                Text("These actions are available only for Jira tickets and are separate from pull request actions. Prompts are editable and saved automatically. All actions are instructed to preserve local changes and never push, publish comments, or transition Jira tickets.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -127,24 +146,7 @@
                     .font(.headline)
                     .accessibilityLabel("Action name")
 
-                Button {
-                    isPromptExpanded.toggle()
-                } label: {
-                    HStack {
-                        Image(systemName: isPromptExpanded ? "chevron.down" : "chevron.right")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                        Text("Prompt")
-                        Spacer()
-                    }
-                    .frame(maxWidth: .infinity)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Prompt for \(action.displayName)")
-                .accessibilityValue(isPromptExpanded ? Text("Expanded") : Text("Collapsed"))
-
-                if isPromptExpanded {
+                DisclosureGroup(isExpanded: $isPromptExpanded) {
                     TextEditor(text: $action.prompt)
                         .font(.system(.body, design: .monospaced))
                         .frame(height: 160)
@@ -153,7 +155,11 @@
                     if action.kind == .custom {
                         Button("Delete action", role: .destructive, action: delete)
                     }
+                } label: {
+                    Text("Prompt")
+                        .accessibilityLabel("Prompt for \(action.displayName)")
                 }
+                .disclosureGroupStyle(FullWidthDisclosureGroupStyle())
             }
             .padding(.vertical, 4)
         }

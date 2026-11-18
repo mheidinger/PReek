@@ -13,6 +13,24 @@
             executable: String
         ) async throws {
             let context = try await LocalAgentContext.prepare(action: action, pullRequestURL: pullRequestURL, workspace: workspace)
+            try handoff(context, workspace: workspace, executable: executable)
+        }
+
+        static func launchJira(
+            _ issue: JiraIssue,
+            action: LocalAgentAction,
+            workspace: LocalWorkspaceService.PreparedWorkspace,
+            executable: String
+        ) throws {
+            let context = try JiraAgentContext.prepare(action: action, issue: issue, workspace: workspace)
+            try handoff(context, workspace: workspace, executable: executable)
+        }
+
+        private static func handoff(
+            _ context: LocalAgentContext.PreparedContext,
+            workspace: LocalWorkspaceService.PreparedWorkspace,
+            executable: String
+        ) throws {
             do {
                 try Task.checkCancellation()
                 let command = try LocalAgentCommand.invocation(
