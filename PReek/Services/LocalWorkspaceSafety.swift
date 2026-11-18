@@ -218,14 +218,13 @@
         }
 
         static let updateOperationMarkers = [
-            "locked", "index.lock", "HEAD.lock", "MERGE_HEAD", "MERGE_AUTOSTASH", "AUTO_MERGE",
+            "locked", "index.lock", "HEAD.lock", "MERGE_HEAD", "MERGE_AUTOSTASH",
             "CHERRY_PICK_HEAD", "REVERT_HEAD", "sequencer", "rebase-merge", "rebase-apply",
             "BISECT_LOG", "BISECT_START", "SQUASH_MSG",
         ]
 
-        /// A completed rebase can leave REBASE_HEAD behind. Updates allow it;
-        /// removal conservatively preserves that metadata.
-        static let removalOperationMarkers = updateOperationMarkers + ["REBASE_HEAD"]
+        // REBASE_HEAD and AUTO_MERGE can survive completed operations. Active
+        // merges/rebases are identified by MERGE_HEAD and the rebase directories.
 
         static func sharedLockWarning(common: URL, branch: String) -> String? {
             ["index.lock", "HEAD.lock", "packed-refs.lock", "\(branch).lock"].contains {

@@ -224,6 +224,23 @@
             }
         }
 
+        @discardableResult
+        func openWorkspaceInEditor(_ url: URL) async -> Bool {
+            do {
+                try Task.checkCancellation()
+                guard case let .editor(editor) = try resolve(.editor) else { return false }
+                let workspace = try LocalWorkspaceSafety.physicalURL(url)
+                _ = try await LocalWorkspaceSafety.validateClone(workspace)
+                try Task.checkCancellation()
+                try await dependencies.openEditor(editor, workspace)
+                return true
+            } catch {
+                guard !Task.isCancelled, !(error is CancellationError) else { return false }
+                dependencies.showError(error)
+                return false
+            }
+        }
+
         private func resolve(_ destination: Destination) throws -> Handoff {
             switch destination {
             case .editor:

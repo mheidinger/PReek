@@ -22,6 +22,23 @@
             var baseSHA: String
             var tickets: [String]
             var pullRequest: URL?
+            var linkedPullRequests: [URL]? = nil
+            var removed: Bool? = nil
+
+            var allPullRequests: [URL] {
+                var seen = Set<URL>()
+                return ([pullRequest].compactMap { $0 } + (linkedPullRequests ?? []))
+                    .filter { seen.insert($0).inserted }
+            }
+
+            mutating func associate(pullRequest url: URL) {
+                guard !allPullRequests.contains(url) else { return }
+                if pullRequest == nil {
+                    pullRequest = url
+                } else {
+                    linkedPullRequests = (linkedPullRequests ?? []) + [url]
+                }
+            }
         }
 
         private struct Snapshot: Codable {
@@ -104,23 +121,20 @@
             try await importPullRequests(into: &snapshot, common: common)
             var candidates = snapshot.records.filter { $0.common == common.path && $0.tickets.contains(ticket) }
             // Inaccessible unrelated PRs are not authority to reuse, nor a reason to block this repository.
-            for record in snapshot.records where record.common == common.path && record.pullRequest != nil && !candidates.contains(record) {
-                let url = record.pullRequest!
-                let details: LocalPullRequestAPI.Details
-                let evidence: String
-                do {
-                    details = try await dependencies.details(url)
-                    evidence = try details.title + "\n" + (details.body ?? "") + "\n" + (await dependencies.evidence(url))
-                } catch is CancellationError {
-                    throw CancellationError()
-                } catch {
-                    dependencies.reportUnavailablePullRequest(url)
-                    continue
-                }
-                if Self.explicitlyLinks(ticket, evidence: evidence), try await matchesSource(record, details: details) {
-                    var candidate = record
-                    candidate.baseSHA = details.base.sha
-                    candidates.append(candidate)
+            for record in snapshot.records where record.common == common.path && !record.allPullRequests.isEmpty && !candidates.contains(record) {
+                for url in record.allPullRequests {
+                    do {
+                        let details = try await dependencies.details(url)
+                        let evidence = try details.title + "\n" + (details.body ?? "") + "\n" + (await dependencies.evidence(url))
+                        if Self.explicitlyLinks(ticket, evidence: evidence), try await matchesSource(record, details: details) {
+                            candidates.append(record)
+                            break
+                        }
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    } catch {
+                        dependencies.reportUnavailablePullRequest(url)
+                    }
                 }
             }
             if !candidates.isEmpty {
@@ -128,18 +142,13 @@
                 guard candidates.contains(selected) else { throw failure("The selected workspace is not a matching Jira candidate.") }
                 let operation = try LocalWorkspaceLock(state: URL(fileURLWithPath: selected.state))
                 defer { withExtendedLifetime(operation) {} }
-                if let url = selected.pullRequest {
-                    let details = try await dependencies.details(url)
-                    let evidence = try details.title + "\n" + (details.body ?? "") + "\n" + (await dependencies.evidence(url))
-                    guard Self.explicitlyLinks(ticket, evidence: evidence),
-                          try await matchesSource(selected, details: details)
-                    else {
-                        throw failure("The pull request no longer explicitly links this Jira ticket and branch. Nothing was changed.")
-                    }
-                }
-                let prepared = try await validate(selected)
-                try await protect(selected)
                 var associated = selected
+                if associated.removed == true {
+                    try await restore(associated)
+                    associated.removed = nil
+                }
+                let prepared = try await validate(associated)
+                try await protect(associated)
                 if !associated.tickets.contains(ticket) {
                     associated.tickets.append(ticket)
                 }
@@ -237,9 +246,13 @@
             guard candidates.contains(selected) else { throw failure("The selected workspace is not a matching Jira candidate.") }
             let operation = try LocalWorkspaceLock(state: URL(fileURLWithPath: selected.state))
             defer { withExtendedLifetime(operation) {} }
+            if selected.removed == true {
+                try await restore(selected)
+                selected.removed = nil
+            }
             let prepared = try await validate(selected)
             try await protect(selected)
-            selected.pullRequest = url
+            selected.associate(pullRequest: url)
             replace(selected, in: &snapshot)
             try save(snapshot)
             return prepared
@@ -249,7 +262,13 @@
             let lock = try registryLock()
             defer { withExtendedLifetime(lock) {} }
             var snapshot = try read()
-            if snapshot.records.contains(where: { $0.workspace == workspace.url.path && !$0.tickets.isEmpty }) {
+            if var existing = snapshot.records.first(where: { $0.workspace == workspace.url.path }) {
+                guard !existing.allPullRequests.contains(url) else { return }
+                let details = try await dependencies.details(url)
+                guard try await matchesSource(existing, details: details) else { return }
+                existing.associate(pullRequest: url)
+                replace(existing, in: &snapshot)
+                try save(snapshot)
                 return
             }
             let details = try await dependencies.details(url)
@@ -265,8 +284,33 @@
             try save(snapshot)
         }
 
+        func recordsForCleanup() throws -> [Record] {
+            let lock = try registryLock()
+            defer { withExtendedLifetime(lock) {} }
+            return try read().records
+        }
+
+        /// Keep association changes serialized with removal and retain identity for reopening.
+        func withCleanupRemoval(
+            _ record: Record, operation: @escaping @MainActor () async throws -> Void
+        ) async throws {
+            let lock = try registryLock()
+            defer { withExtendedLifetime(lock) {} }
+            var snapshot = try read()
+            guard snapshot.records.filter({ $0.workspace == record.workspace }) == [record], record.removed != true else {
+                throw failure("The saved Jira workspace changed before cleanup. Nothing was changed.")
+            }
+            try await operation()
+            // PR discovery records are not Jira ownership; ordinary PR preparation recreates them.
+            guard !record.tickets.isEmpty else { return }
+            var removed = record
+            removed.removed = true
+            replace(removed, in: &snapshot)
+            try save(snapshot)
+        }
+
         private func importPullRequests(into snapshot: inout Snapshot, common selectedCommon: URL) async throws {
-            for entry in dependencies.existingPullRequests() where !snapshot.records.contains(where: { $0.workspace == entry.workspace }) {
+            for entry in dependencies.existingPullRequests() {
                 guard let url = URL(string: "https://" + entry.pullRequest),
                       (try? LocalWorkspaceService.identity(for: url)) != nil else { continue }
                 do {
@@ -276,6 +320,14 @@
                           LocalWorkspaceSafety.ownedDirectory(URL(fileURLWithPath: entry.state)) else { continue }
                     let common = try await LocalWorkspaceSafety.validateClone(clone)
                     guard common == selectedCommon else { continue }
+                    if var existing = snapshot.records.first(where: { $0.workspace == entry.workspace }) {
+                        guard !existing.allPullRequests.contains(url) else { continue }
+                        let details = try await dependencies.details(url)
+                        guard try await matchesSource(existing, details: details) else { continue }
+                        existing.associate(pullRequest: url)
+                        replace(existing, in: &snapshot)
+                        continue
+                    }
                     let branch = try await git(workspace, ["symbolic-ref", "-q", "HEAD"])
                     let base = try LocalWorkspaceSafety.preparedSHA(URL(fileURLWithPath: entry.state))
                     snapshot.records.append(Record(workspace: entry.workspace, state: entry.state, clone: entry.clone,
@@ -286,6 +338,62 @@
                     dependencies.reportUnavailablePullRequest(url)
                 }
             }
+        }
+
+        /// Reopen only the retained app-managed path and branch, never another checkout.
+        private func restore(_ record: Record) async throws {
+            let workspace = URL(fileURLWithPath: record.workspace)
+            let state = URL(fileURLWithPath: record.state)
+            let clone = URL(fileURLWithPath: record.clone)
+            guard record.removed == true, !LocalWorkspaceSafety.exists(workspace),
+                  [record.workspace, record.state, record.clone, record.common].allSatisfy({ $0.hasPrefix("/") && !$0.contains("\0") }),
+                  workspace.path == record.workspace, state.path == record.state, clone.path == record.clone,
+                  LocalWorkspaceSafety.ownedDirectory(state),
+                  LocalWorkspaceSafety.ownedFile(state.appendingPathComponent("jira-owned")),
+                  record.branch.hasPrefix("refs/heads/"),
+                  LocalWorkspaceSafety.validSHA(record.baseSHA),
+                  try await LocalWorkspaceSafety.validateClone(clone).path == record.common
+            else { throw failure("The removed Jira workspace identity is unsafe. Nothing was changed.") }
+            let root = state.deletingLastPathComponent().deletingLastPathComponent()
+            guard root.path != "/", LocalWorkspaceSafety.ownedDirectory(root),
+                  LocalWorkspaceSafety.ownedDirectory(state.deletingLastPathComponent()),
+                  clone != workspace, !clone.path.hasPrefix(workspace.path + "/")
+            else { throw failure("The removed Jira workspace layout is unsafe. Nothing was changed.") }
+            if state.deletingLastPathComponent().lastPathComponent == ".preek-jira-state",
+               let ticket = record.tickets.first, let ticketURL = URL(string: ticket),
+               Self.canonicalTicketURL(ticketURL) == ticket
+            {
+                let digest = SHA256.hash(data: Data((ticket + "\n" + record.common).utf8)).prefix(12)
+                    .map { String(format: "%02x", $0) }.joined()
+                guard state.lastPathComponent == digest,
+                      workspace.path == root.appendingPathComponent("jira/\(ticketURL.lastPathComponent.lowercased())-\(digest)", isDirectory: true).path,
+                      !record.repository.isEmpty,
+                      try await repositoryIdentity(clone, remote: record.remote) == record.repository
+                else { throw failure("The removed Jira workspace layout is unsafe. Nothing was changed.") }
+            } else if let url = record.pullRequest {
+                let identity = try LocalWorkspaceService.identity(for: url)
+                let layout = try LocalWorkspaceSafety.Layout.derived(workspace: workspace, identity: identity)
+                guard layout.state == state, record.branch == identity.branchReference else {
+                    throw failure("The removed Jira workspace was not app-managed. Nothing was changed.")
+                }
+                _ = try LocalWorkspaceSafety.preparedSHA(state)
+            } else {
+                throw failure("The removed Jira workspace was not app-managed. Nothing was changed.")
+            }
+            _ = try await git(clone, ["check-ref-format", record.branch])
+            guard try await LocalWorkspaceSafety.registeredWorktree(clone: clone, branch: record.branch) == nil else {
+                throw failure("The retained Jira branch belongs to another checkout. Nothing was changed.")
+            }
+            let head = try await git(clone, ["rev-parse", "--verify", "\(record.branch)^{commit}"])
+            guard LocalWorkspaceSafety.validSHA(head) else {
+                throw failure("The retained Jira branch is unavailable. Nothing was changed.")
+            }
+            if let warning = LocalWorkspaceSafety.sharedLockWarning(common: URL(fileURLWithPath: record.common), branch: record.branch) {
+                throw LocalActionError(message: warning)
+            }
+            try createOwnedDirectory(workspace.deletingLastPathComponent())
+            _ = try await git(clone, ["worktree", "add", "--", workspace.path, String(record.branch.dropFirst("refs/heads/".count))])
+            try await protect(record)
         }
 
         private func validate(_ record: Record) async throws -> LocalWorkspaceService.PreparedWorkspace {
@@ -323,11 +431,16 @@
             let identity = try LocalWorkspaceService.identity(for: details.url)
             let expected = "\(identity.authority)/\(repository.lowercased())"
             let workspace = URL(fileURLWithPath: record.workspace)
-            guard LocalWorkspaceSafety.ownedDirectory(workspace),
-                  try await git(workspace, ["symbolic-ref", "-q", "HEAD"]) == record.branch else { return false }
+            let source = record.removed == true && !LocalWorkspaceSafety.exists(workspace)
+                ? URL(fileURLWithPath: record.clone) : workspace
+            guard LocalWorkspaceSafety.ownedDirectory(source),
+                  record.branch.hasPrefix("refs/heads/") else { return false }
+            if source == workspace {
+                guard try await git(workspace, ["symbolic-ref", "-q", "HEAD"]) == record.branch else { return false }
+            }
             let branch = String(record.branch.dropFirst("refs/heads/".count))
-            let remoteResult = try await LocalCommand.run("/usr/bin/git", ["config", "--get", "branch.\(branch).remote"], directory: workspace)
-            let mergeResult = try await LocalCommand.run("/usr/bin/git", ["config", "--get", "branch.\(branch).merge"], directory: workspace)
+            let remoteResult = try await LocalCommand.run("/usr/bin/git", ["config", "--get", "branch.\(branch).remote"], directory: source)
+            let mergeResult = try await LocalCommand.run("/usr/bin/git", ["config", "--get", "branch.\(branch).merge"], directory: source)
             let remote = remoteResult.output.trimmingCharacters(in: .newlines)
             let merge = mergeResult.output.trimmingCharacters(in: .newlines)
             guard [0, 1].contains(remoteResult.status), [0, 1].contains(mergeResult.status) else {
@@ -336,12 +449,12 @@
             if remoteResult.status == 0 || mergeResult.status == 0 {
                 guard remoteResult.status == 0, mergeResult.status == 0, !remote.isEmpty, remote != ".",
                       merge == "refs/heads/\(details.head.ref)" else { return false }
-                return try await repositoryIdentity(workspace, remote: remote) == expected
+                return try await repositoryIdentity(source, remote: remote) == expected
             }
             guard branch == details.head.ref else { return false }
-            let names = try await git(workspace, ["remote"]).split(separator: "\n")
+            let names = try await git(source, ["remote"]).split(separator: "\n")
             for name in names {
-                if try await repositoryIdentity(workspace, remote: String(name)) == expected {
+                if try await repositoryIdentity(source, remote: String(name)) == expected {
                     return true
                 }
             }
@@ -425,7 +538,7 @@
             if LocalWorkspaceSafety.exists(marker) {
                 guard LocalWorkspaceSafety.ownedFile(marker) else { throw failure("The Jira ownership marker is unsafe.") }
             } else {
-                try Data("Jira workspaces are not eligible for PR cleanup.\n".utf8).write(to: marker, options: .atomic)
+                try Data("PReek Jira workspace; preserve associations and local state.\n".utf8).write(to: marker, options: .atomic)
                 try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: marker.path)
             }
             let workspace = URL(fileURLWithPath: record.workspace)

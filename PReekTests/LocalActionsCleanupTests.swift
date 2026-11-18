@@ -1,9 +1,62 @@
 #if os(macOS)
+    import CryptoKit
     import Foundation
     import Testing
 
     @MainActor
     struct LocalActionsCleanupTests {
+        @MainActor
+        private final class Checks {
+            var completed = true
+            var unknown = false
+            var unknownURLs: Set<URL> = []
+            var removalCount = 0
+            var activeURLs: Set<URL> = []
+            var jiraUnknown = false
+            var inUse = false
+            var application: LocalWorkspaceActivity.ApplicationInfo?
+            var inspectionUnavailable = false
+            var processChecks = 0
+            var jira: [JiraWorkspaceCoordinator.Record] = []
+            var jiraDone = true
+            var onCheck: (() throws -> Void)?
+            var dependencies: LocalActionsCleanup.Dependencies {
+                .init(
+                    jiraRecords: { self.jira },
+                    withJiraRemoval: { record, operation in
+                        guard !self.jira.isEmpty else {
+                            Issue.record("PR-only cleanup must not invoke Jira removal.")
+                            throw LocalActionError(message: "Unexpected Jira removal")
+                        }
+                        #expect(self.jira.contains(record))
+                        try await operation()
+                        self.removalCount += 1
+                    },
+                    pullRequestCompleted: { url in
+                        try self.onCheck?()
+                        if self.unknown || self.unknownURLs.contains(url) {
+                            throw LocalActionError(message: "offline")
+                        }
+                        return self.completed && !self.activeURLs.contains(url)
+                    },
+                    jiraCompleted: { _ in
+                        guard !self.jira.isEmpty else { Issue.record("PR-only cleanup must not check Jira."); return false }
+                        if self.jiraUnknown {
+                            throw LocalActionError(message: "Jira is unavailable")
+                        }
+                        return self.jiraDone
+                    },
+                    workspaceProcesses: { workspace in
+                        self.processChecks += 1
+                        if self.inspectionUnavailable {
+                            throw LocalActionError(message: "Process inspection unavailable")
+                        }
+                        return self.inUse ? [.init(pid: 123, executable: "fixture-editor", directory: workspace.path, application: self.application)] : []
+                    }
+                )
+            }
+        }
+
         @MainActor
         private final class Fixture {
             let directory: URL
@@ -17,6 +70,7 @@
             let authority: String
             let suite = "LocalActionsCleanupTests.\(UUID().uuidString)"
             let defaults: UserDefaults
+            let checks: Checks
 
             init(authority: String = "fixture.invalid") async throws {
                 self.authority = authority
@@ -27,7 +81,9 @@
                 root = directory.appendingPathComponent("worktrees with spaces ' \" and literal $(touch NEVER_EXECUTE)")
                 support = directory.appendingPathComponent("support")
                 defaults = UserDefaults(suiteName: suite)!
-                cleanup = LocalActionsCleanup(registry: LocalWorkspaceRegistry(directory: support), defaults: defaults)
+                let checks = Checks()
+                self.checks = checks
+                cleanup = LocalActionsCleanup(registry: LocalWorkspaceRegistry(directory: support), defaults: defaults, dependencies: checks.dependencies)
                 _ = try await LocalCommand.checked("/usr/bin/git", ["init", "-b", "main", clone.path])
                 _ = try await Self.git(clone, ["config", "user.name", "Fixture"])
                 _ = try await Self.git(clone, ["config", "user.email", "fixture@example.invalid"])
@@ -64,7 +120,7 @@
                 try cleanup.register(pullRequest: request(), workspace: LocalWorkspaceService.PreparedWorkspace(
                     layout: layout, clone: clone, headSHA: initial, baseSHA: initial
                 ))
-                cleanup.updateTrackedPullRequests([], now: now.addingTimeInterval(-86400))
+                await cleanup.refresh(now: now.addingTimeInterval(-86400))
                 return try #require(configuration().workspaces.last)
             }
 
@@ -84,7 +140,7 @@
                     pullRequestURL: request().url, clone: clone, root: root
                 ) { metadata }
                 try cleanup.register(pullRequest: request(), workspace: prepared)
-                cleanup.updateTrackedPullRequests([], now: now.addingTimeInterval(-86400))
+                await cleanup.refresh(now: now.addingTimeInterval(-86400))
                 return prepared
             }
 
@@ -100,7 +156,55 @@
                 var next = try configuration()
                 transform(&next)
                 try cleanup.registry.save(next.workspaces)
-                cleanup = LocalActionsCleanup(registry: LocalWorkspaceRegistry(directory: support), defaults: defaults)
+                cleanup = LocalActionsCleanup(registry: LocalWorkspaceRegistry(directory: support), defaults: defaults, dependencies: checks.dependencies)
+            }
+
+            func setClock(_ since: TimeInterval?) throws {
+                let file = support.appendingPathComponent("workspace-cleanup-state.json")
+                var values = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: [String: Any]])
+                for key in values.keys {
+                    if let since {
+                        values[key]?["eligibleSince"] = since
+                    } else {
+                        values[key]?.removeValue(forKey: "eligibleSince")
+                    }
+                }
+                try JSONSerialization.data(withJSONObject: values).write(to: file, options: .atomic)
+            }
+
+            func attachJira(to entry: LocalWorkspaceRegistry.Workspace) async throws {
+                let workspace = URL(fileURLWithPath: entry.workspace)
+                let registration = try URL(fileURLWithPath: await Self.git(workspace, ["rev-parse", "--absolute-git-dir"]))
+                try Data("Jira ownership\n".utf8).write(to: URL(fileURLWithPath: entry.state).appendingPathComponent("jira-owned"))
+                try Data("Jira ownership\n".utf8).write(to: registration.appendingPathComponent("preek-jira-owned"))
+                checks.jira = try [JiraWorkspaceCoordinator.Record(
+                    workspace: entry.workspace, state: entry.state, clone: entry.clone,
+                    common: clone.appendingPathComponent(".git").path, repository: "", remote: "",
+                    branch: await Self.git(workspace, ["symbolic-ref", "HEAD"]), baseSHA: initial,
+                    tickets: ["https://jira.invalid/browse/TASK-1"], pullRequest: request().url
+                )]
+            }
+
+            func addJiraWorkspace() async throws -> JiraWorkspaceCoordinator.Record {
+                let ticket = "https://jira.invalid/browse/TASK-1"
+                let common = clone.appendingPathComponent(".git")
+                let digest = SHA256.hash(data: Data((ticket + "\n" + common.path).utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
+                let state = root.appendingPathComponent(".preek-jira-state/\(digest)")
+                let workspace = root.appendingPathComponent("jira/task-1-\(digest)")
+                try FileManager.default.createDirectory(at: state, withIntermediateDirectories: true)
+                try FileManager.default.createDirectory(at: workspace.deletingLastPathComponent(), withIntermediateDirectories: true)
+                _ = try await Self.git(clone, ["worktree", "add", "-b", "jira-task", workspace.path, initial])
+                let record = JiraWorkspaceCoordinator.Record(
+                    workspace: workspace.path, state: state.path, clone: clone.path, common: common.path,
+                    repository: "", remote: "", branch: "refs/heads/jira-task", baseSHA: initial,
+                    tickets: [ticket], pullRequest: nil
+                )
+                checks.jira = [record]
+                try Data("Jira ownership\n".utf8).write(to: state.appendingPathComponent("jira-owned"))
+                let registration = try URL(fileURLWithPath: await Self.git(workspace, ["rev-parse", "--absolute-git-dir"]))
+                try Data("Jira ownership\n".utf8).write(to: registration.appendingPathComponent("preek-jira-owned"))
+                await cleanup.refresh(now: now.addingTimeInterval(-86400))
+                return record
             }
 
             func expectWorkspaceDirectoriesExist(_ entry: LocalWorkspaceRegistry.Workspace) {
@@ -129,14 +233,12 @@
             let fixture = try await Fixture()
             defer { fixture.remove() }
             let entry = try await fixture.addWorkspace()
-            try fixture.rewrite { config in
-                switch scenario {
-                case "young": config.workspaces[0].eligibleSince = fixture.now.timeIntervalSince1970 - 86000
-                case "fractionally-young": config.workspaces[0].eligibleSince = fixture.now.timeIntervalSince1970 - 86399.75
-                case "future": config.workspaces[0].eligibleSince = fixture.now.timeIntervalSince1970 + 86400
-                case "active": config.workspaces[0].eligibleSince = nil
-                default: fixture.cleanup.setEnabled(false)
-                }
+            switch scenario {
+            case "young": try fixture.setClock(fixture.now.timeIntervalSince1970 - 86000)
+            case "fractionally-young": try fixture.setClock(fixture.now.timeIntervalSince1970 - 86399.75)
+            case "future": try fixture.setClock(fixture.now.timeIntervalSince1970 + 86400)
+            case "active": fixture.checks.completed = false
+            default: fixture.cleanup.setEnabled(false)
             }
             #expect(await fixture.cleanup.clean(now: fixture.now).isEmpty)
             fixture.expectWorkspaceDirectoriesExist(entry)
@@ -165,6 +267,8 @@
             try FileManager.default.createDirectory(at: state, withIntermediateDirectories: true)
             try Data((fixture.initial + "\n").utf8).write(to: state.appendingPathComponent("prepared-sha"))
             _ = await fixture.cleanup.clean(now: fixture.now.addingTimeInterval(0.25))
+            #expect(FileManager.default.fileExists(atPath: workspace.path))
+            _ = await fixture.cleanup.clean(now: fixture.now.addingTimeInterval(86400.25))
             #expect(!FileManager.default.fileExists(atPath: workspace.path))
             #expect(!FileManager.default.fileExists(atPath: fixture.directory.appendingPathComponent("NEVER_EXECUTE").path))
         }
@@ -185,7 +289,7 @@
             #expect(try await Fixture.git(fixture.clone, ["rev-parse", "refs/heads/preek/" + identity.referenceSuffix]) == fixture.initial)
         }
 
-        @Test(arguments: ["modified", "untracked", "ignored", "staged", "local-commit", "assume-unchanged", "skip-worktree", "submodule", "foreign-branch", "detached", "git-locked"])
+        @Test(arguments: ["modified", "untracked", "staged", "local-commit", "assume-unchanged", "skip-worktree", "submodule", "foreign-branch", "detached", "git-locked"])
         func preservesGitDataAndOwnership(_ scenario: String) async throws {
             let fixture = try await Fixture()
             defer { fixture.remove() }
@@ -203,9 +307,6 @@
                     _ = try await Fixture.git(workspace, ["commit", "-am", "local-only"])
                 }
             case "untracked": try Data("user data\n".utf8).write(to: workspace.appendingPathComponent("untracked.txt"))
-            case "ignored":
-                try FileManager.default.createDirectory(at: workspace.appendingPathComponent("ignored"), withIntermediateDirectories: true)
-                try Data("private data\n".utf8).write(to: workspace.appendingPathComponent("ignored/private.txt"))
             case "assume-unchanged", "skip-worktree":
                 _ = try await Fixture.git(workspace, ["update-index", "--" + scenario, "tracked.txt"])
                 try Data("hidden local data\n".utf8).write(to: tracked)
@@ -222,12 +323,14 @@
             let data = try Data(contentsOf: tracked)
             _ = await fixture.cleanup.clean(now: fixture.now)
             fixture.expectWorkspaceDirectoriesExist(entry)
+            if ["foreign-branch", "detached", "git-locked"].contains(scenario) {
+                #expect(fixture.cleanup.summaries.first?.canForceRemove == false)
+                await #expect(throws: (any Error).self) { try await fixture.cleanup.removeWorkspace(id: entry.workspace, force: true) }
+            }
             #expect(try Data(contentsOf: tracked) == data)
             #expect(try await Fixture.git(workspace, ["rev-parse", "HEAD"]) == head)
             if scenario == "untracked" {
                 #expect(try String(contentsOf: workspace.appendingPathComponent("untracked.txt"), encoding: .utf8) == "user data\n")
-            } else if scenario == "ignored" {
-                #expect(try String(contentsOf: workspace.appendingPathComponent("ignored/private.txt"), encoding: .utf8) == "private data\n")
             }
         }
 
@@ -271,9 +374,34 @@
             #expect(try await Fixture.git(fixture.clone, ["rev-parse", "refs/heads/preek/fixture.invalid/owner/repo/pr-1"]) == fixture.initial)
         }
 
+        @Test(arguments: ["ignored", "rebase-head", "auto-merge", "both"])
+        func cleanupDiscardsIgnoredFilesAndToleratesCompletedOperationMetadata(_ scenario: String) async throws {
+            let fixture = try await Fixture()
+            defer { fixture.remove() }
+            let entry = try await fixture.addWorkspace()
+            let workspace = URL(fileURLWithPath: entry.workspace)
+            if ["ignored", "both"].contains(scenario) {
+                try FileManager.default.createDirectory(at: workspace.appendingPathComponent("ignored"), withIntermediateDirectories: true)
+                try Data("dependency cache\n".utf8).write(to: workspace.appendingPathComponent("ignored/cache"))
+            }
+            if scenario != "ignored" {
+                let registration = try await LocalWorkspaceSafety.gitPath(workspace, "--absolute-git-dir")
+                if scenario != "auto-merge" {
+                    try Data((fixture.initial + "\n").utf8).write(to: registration.appendingPathComponent("REBASE_HEAD"))
+                }
+                if scenario != "rebase-head" {
+                    let tree = try await Fixture.git(workspace, ["rev-parse", "HEAD^{tree}"])
+                    try Data((tree + "\n").utf8).write(to: registration.appendingPathComponent("AUTO_MERGE"))
+                }
+            }
+            _ = await fixture.cleanup.clean(now: fixture.now)
+            #expect(!LocalWorkspaceSafety.exists(workspace))
+            #expect(try await Fixture.git(fixture.clone, ["rev-parse", "refs/heads/preek/fixture.invalid/owner/repo/pr-1"]) == fixture.initial)
+        }
+
         @Test(arguments: [
-            "locked", "index.lock", "HEAD.lock", "MERGE_HEAD", "MERGE_AUTOSTASH", "AUTO_MERGE",
-            "CHERRY_PICK_HEAD", "REVERT_HEAD", "REBASE_HEAD", "SQUASH_MSG",
+            "locked", "index.lock", "HEAD.lock", "MERGE_HEAD", "MERGE_AUTOSTASH",
+            "CHERRY_PICK_HEAD", "REVERT_HEAD", "SQUASH_MSG",
             "sequencer", "rebase-merge", "rebase-apply", "BISECT_LOG", "BISECT_START",
         ])
         func preservesCleanWorktreeWithOperationMetadata(_ name: String) async throws {
@@ -292,7 +420,14 @@
             }
             let data = Data((fixture.initial + "\n").utf8)
             try data.write(to: dataFile)
+            let tree = try await Fixture.git(workspace, ["rev-parse", "HEAD^{tree}"])
+            try Data((tree + "\n").utf8).write(to: registration.appendingPathComponent("AUTO_MERGE"))
+            if ["rebase-merge", "rebase-apply"].contains(name) {
+                try Data((fixture.initial + "\n").utf8).write(to: registration.appendingPathComponent("REBASE_HEAD"))
+            }
             _ = await fixture.cleanup.clean(now: fixture.now)
+            #expect(fixture.cleanup.summaries.first?.canForceRemove == false)
+            await #expect(throws: (any Error).self) { try await fixture.cleanup.removeWorkspace(id: entry.workspace, force: true) }
             fixture.expectWorkspaceDirectoriesExist(entry)
             #expect(try Data(contentsOf: dataFile) == data)
             try FileManager.default.removeItem(at: marker)
@@ -325,6 +460,8 @@
             let file = URL(fileURLWithPath: entry.state).appendingPathComponent("keep-me")
             try Data("keep me".utf8).write(to: file)
             _ = await fixture.cleanup.clean(now: fixture.now)
+            #expect(fixture.cleanup.summaries.first?.canForceRemove == false)
+            await #expect(throws: (any Error).self) { try await fixture.cleanup.removeWorkspace(id: entry.workspace, force: true) }
             fixture.expectWorkspaceDirectoriesExist(entry)
             #expect(try String(contentsOf: file, encoding: .utf8) == "keep me")
         }
@@ -370,6 +507,8 @@
             try FileManager.default.moveItem(at: marker, to: saved)
             try FileManager.default.createSymbolicLink(at: marker, withDestinationURL: saved)
             _ = await fixture.cleanup.clean(now: fixture.now)
+            #expect(fixture.cleanup.summaries.first?.canForceRemove == false)
+            await #expect(throws: (any Error).self) { try await fixture.cleanup.removeWorkspace(id: entry.workspace, force: true) }
             fixture.expectWorkspaceDirectoriesExist(entry)
             #expect(try Data(contentsOf: saved) == bytes)
         }
@@ -384,10 +523,12 @@
                 config.workspaces[0] = LocalWorkspaceRegistry.Workspace(
                     workspace: alias.appendingPathComponent("fixture.invalid/owner/repo/untitled--pr-1").path,
                     state: alias.appendingPathComponent(".preek-state/fixture.invalid/owner/repo/pr-1").path,
-                    clone: entry.clone, pullRequest: entry.pullRequest, eligibleSince: entry.eligibleSince
+                    clone: entry.clone, pullRequest: entry.pullRequest
                 )
             }
             _ = await fixture.cleanup.clean(now: fixture.now)
+            #expect(fixture.cleanup.summaries.first?.canForceRemove == false)
+            await #expect(throws: (any Error).self) { try await fixture.cleanup.removeWorkspace(id: entry.workspace, force: true) }
             fixture.expectWorkspaceDirectoriesExist(entry)
         }
 
@@ -400,10 +541,12 @@
             try fixture.rewrite { config in
                 config.workspaces[0] = LocalWorkspaceRegistry.Workspace(
                     workspace: entry.workspace, state: entry.state, clone: foreign.path,
-                    pullRequest: entry.pullRequest, eligibleSince: entry.eligibleSince
+                    pullRequest: entry.pullRequest
                 )
             }
             _ = await fixture.cleanup.clean(now: fixture.now)
+            #expect(fixture.cleanup.summaries.first?.canForceRemove == false)
+            await #expect(throws: (any Error).self) { try await fixture.cleanup.removeWorkspace(id: entry.workspace, force: true) }
             fixture.expectWorkspaceDirectoriesExist(entry)
         }
 
@@ -419,10 +562,12 @@
             try fixture.rewrite { config in
                 config.workspaces[0] = LocalWorkspaceRegistry.Workspace(
                     workspace: entry.workspace, state: foreign.path, clone: entry.clone,
-                    pullRequest: entry.pullRequest, eligibleSince: entry.eligibleSince
+                    pullRequest: entry.pullRequest
                 )
             }
             _ = await fixture.cleanup.clean(now: fixture.now)
+            #expect(fixture.cleanup.summaries.first?.canForceRemove == false)
+            await #expect(throws: (any Error).self) { try await fixture.cleanup.removeWorkspace(id: entry.workspace, force: true) }
             fixture.expectWorkspaceDirectoriesExist(entry)
             #expect(try Data(contentsOf: marker) == bytes)
         }
@@ -481,33 +626,436 @@
             let fixture = try await Fixture()
             defer { fixture.remove() }
             let entry = try await fixture.addWorkspace()
-            let cleanup = fixture.cleanup
-            let task = Task { await cleanup.clean(now: fixture.now) }
-            let lockPath = URL(fileURLWithPath: entry.state).appendingPathExtension("operation-lock").path
-            // The stable lock is created before the first awaited Git inspection.
-            let clock = ContinuousClock()
-            let deadline = clock.now.advanced(by: .seconds(5))
-            while !FileManager.default.fileExists(atPath: lockPath), clock.now < deadline {
-                await Task.yield()
+            fixture.checks.onCheck = {
+                fixture.checks.onCheck = nil
+                switch scenario {
+                case "reopen": fixture.checks.completed = false
+                case "disable": fixture.cleanup.setEnabled(false)
+                case "external-disable":
+                    fixture.defaults.set(false, forKey: LocalActionsController.Preference.automaticCleanup.key)
+                default:
+                    var config = try fixture.configuration()
+                    config.workspaces[0] = LocalWorkspaceRegistry.Workspace(
+                        workspace: entry.workspace, state: entry.state, clone: entry.clone,
+                        pullRequest: "fixture.invalid/owner/repo/pull/999"
+                    )
+                    try JSONEncoder().encode(config).write(to: fixture.cleanup.registry.url, options: .atomic)
+                }
             }
-            guard FileManager.default.fileExists(atPath: lockPath) else {
-                task.cancel()
-                _ = await task.value
-                Issue.record("Cleanup did not acquire its operation lock before the timeout.")
-                return
-            }
-            switch scenario {
-            case "reopen": cleanup.updateTrackedPullRequests([fixture.request()], now: fixture.now)
-            case "disable": cleanup.setEnabled(false)
-            case "external-disable":
-                fixture.defaults.set(false, forKey: LocalActionsController.Preference.automaticCleanup.key)
-            default:
-                var config = try fixture.configuration()
-                config.workspaces[0].eligibleSince = nil
-                try LocalWorkspaceRegistry(directory: fixture.support).save(config.workspaces)
-            }
-            _ = await task.value
+            _ = await fixture.cleanup.clean(now: fixture.now)
             fixture.expectWorkspaceDirectoriesExist(entry)
+        }
+
+        @Test func terminalRegisteredPRIsRemovedWithoutAnyNotificationFeed() async throws {
+            let fixture = try await Fixture()
+            defer { fixture.remove() }
+            let entry = try await fixture.addWorkspace()
+            // The stored request was open; only the direct injected API reports its offline closure.
+            #expect(fixture.request().status == .open)
+            _ = await fixture.cleanup.clean(now: fixture.now)
+            #expect(!LocalWorkspaceSafety.exists(URL(fileURLWithPath: entry.workspace)))
+        }
+
+        @Test func reopenedAssociationRestartsFullGracePeriod() async throws {
+            let fixture = try await Fixture()
+            defer { fixture.remove() }
+            let entry = try await fixture.addWorkspace()
+            fixture.checks.completed = false
+            await fixture.cleanup.refresh(now: fixture.now)
+            fixture.checks.completed = true
+            _ = await fixture.cleanup.clean(now: fixture.now.addingTimeInterval(1))
+            fixture.expectWorkspaceDirectoriesExist(entry)
+            _ = await fixture.cleanup.clean(now: fixture.now.addingTimeInterval(86400))
+            fixture.expectWorkspaceDirectoriesExist(entry)
+            _ = await fixture.cleanup.clean(now: fixture.now.addingTimeInterval(86401))
+            #expect(!LocalWorkspaceSafety.exists(URL(fileURLWithPath: entry.workspace)))
+        }
+
+        @Test func unknownAssociationBlocksOnlyItsOwnWorkspace() async throws {
+            let fixture = try await Fixture()
+            defer { fixture.remove() }
+            let blocked = try await fixture.addWorkspace()
+            fixture.checks.unknownURLs.insert(fixture.request().url)
+            let terminal = try await fixture.addWorkspace()
+            _ = await fixture.cleanup.clean(now: fixture.now)
+            fixture.expectWorkspaceDirectoriesExist(blocked)
+            #expect(!LocalWorkspaceSafety.exists(URL(fileURLWithPath: terminal.workspace)))
+            #expect(fixture.cleanup.summaries.first?.status.contains("could not be checked") == true)
+        }
+
+        @Test func newAssociationResetsGraceAndEveryAssociationMustBeTerminal() async throws {
+            let fixture = try await Fixture()
+            defer { fixture.remove() }
+            let entry = try await fixture.addWorkspace()
+            try await fixture.attachJira(to: entry)
+            fixture.checks.jiraDone = false
+            _ = await fixture.cleanup.clean(now: fixture.now)
+            fixture.expectWorkspaceDirectoriesExist(entry)
+            fixture.checks.jiraDone = true
+            _ = await fixture.cleanup.clean(now: fixture.now.addingTimeInterval(1))
+            fixture.expectWorkspaceDirectoriesExist(entry)
+            #expect(fixture.cleanup.summaries.first?.associations.count == 2)
+            _ = await fixture.cleanup.clean(now: fixture.now.addingTimeInterval(86401))
+            #expect(!LocalWorkspaceSafety.exists(URL(fileURLWithPath: entry.workspace)))
+            #expect(fixture.checks.removalCount == 1)
+        }
+
+        @Test func changedTerminalAssociationStillRestartsGrace() async throws {
+            let fixture = try await Fixture()
+            defer { fixture.remove() }
+            let entry = try await fixture.addWorkspace()
+            try await fixture.attachJira(to: entry)
+            _ = await fixture.cleanup.clean(now: fixture.now)
+            fixture.expectWorkspaceDirectoriesExist(entry)
+            _ = await fixture.cleanup.clean(now: fixture.now.addingTimeInterval(86399))
+            fixture.expectWorkspaceDirectoriesExist(entry)
+            _ = await fixture.cleanup.clean(now: fixture.now.addingTimeInterval(86400))
+            #expect(!LocalWorkspaceSafety.exists(URL(fileURLWithPath: entry.workspace)))
+        }
+
+        @Test(arguments: ["process", "handoff", "unknown"])
+        func activeOrUnknownWorkspaceUseBlocksEvenConfirmedManualRemoval(_ scenario: String) async throws {
+            let fixture = try await Fixture()
+            defer { fixture.remove() }
+            let entry = try await fixture.addWorkspace()
+            let workspace = URL(fileURLWithPath: entry.workspace)
+            if scenario == "process" {
+                fixture.checks.inUse = true
+                fixture.checks.application = .init(pid: 100, name: "Fixture Editor")
+            } else if scenario == "handoff" {
+                fixture.cleanup.beginUse(workspace)
+            } else {
+                fixture.checks.inspectionUnavailable = true
+            }
+            _ = await fixture.cleanup.clean(now: fixture.now)
+            #expect(fixture.cleanup.summaries.first?.canRemove == false)
+            #expect(fixture.cleanup.summaries.first?.canForceRemove == (scenario != "handoff"))
+            if scenario == "process" {
+                #expect(fixture.cleanup.summaries.first?.statusDetails == "Fixture Editor (PID 100) → fixture-editor (PID 123)\n\(workspace.path)")
+            } else {
+                #expect(fixture.cleanup.summaries.first?.statusDetails == nil)
+            }
+            await #expect(throws: (any Error).self) { try await fixture.cleanup.removeWorkspace(id: entry.workspace) }
+            fixture.expectWorkspaceDirectoriesExist(entry)
+            if scenario == "handoff" {
+                await #expect(throws: (any Error).self) { try await fixture.cleanup.removeWorkspace(id: entry.workspace, force: true) }
+                fixture.expectWorkspaceDirectoriesExist(entry)
+                fixture.cleanup.endUse(workspace)
+            }
+        }
+
+        @Test func processDetailsDisappearWhenNoProcessUsesTheWorkspace() async throws {
+            let fixture = try await Fixture()
+            defer { fixture.remove() }
+            _ = try await fixture.addWorkspace()
+            fixture.checks.inUse = true
+            await fixture.cleanup.refresh(now: fixture.now)
+            #expect(fixture.cleanup.summaries.first?.statusDetails != nil)
+            fixture.checks.inUse = false
+            await fixture.cleanup.refresh(now: fixture.now)
+            #expect(fixture.cleanup.summaries.first?.statusDetails == nil)
+            #expect(fixture.cleanup.summaries.first?.canRemove == true)
+        }
+
+        @Test(arguments: ["process", "unknown"])
+        func forcedRemovalOverridesExternalInspectionButRetainsLocalCommits(_ scenario: String) async throws {
+            let fixture = try await Fixture()
+            defer { fixture.remove() }
+            let entry = try await fixture.addWorkspace()
+            let workspace = URL(fileURLWithPath: entry.workspace)
+            try Data("local commit\n".utf8).write(to: workspace.appendingPathComponent("tracked.txt"))
+            _ = try await Fixture.git(workspace, ["commit", "-am", "local work"])
+            let head = try await Fixture.git(workspace, ["rev-parse", "HEAD"])
+            fixture.checks.inUse = scenario == "process"
+            fixture.checks.inspectionUnavailable = scenario == "unknown"
+            _ = await fixture.cleanup.clean(now: fixture.now)
+            fixture.expectWorkspaceDirectoriesExist(entry)
+            #expect(fixture.cleanup.summaries.first?.canRemove == false)
+            #expect(fixture.cleanup.summaries.first?.canForceRemove == true)
+            await #expect(throws: (any Error).self) { try await fixture.cleanup.removeWorkspace(id: entry.workspace) }
+            fixture.expectWorkspaceDirectoriesExist(entry)
+            let processChecks = fixture.checks.processChecks
+            try await fixture.cleanup.removeWorkspace(id: entry.workspace, force: true)
+            #expect(fixture.checks.processChecks == processChecks)
+            #expect(!LocalWorkspaceSafety.exists(workspace))
+            #expect(fixture.cleanup.summaries.isEmpty)
+            #expect(try await Fixture.git(fixture.clone, ["rev-parse", "refs/heads/preek/fixture.invalid/owner/repo/pr-1"]) == head)
+        }
+
+        @Test func forcedRemovalStillRefusesUseGenerationChanges() async throws {
+            let fixture = try await Fixture()
+            defer { fixture.remove() }
+            let entry = try await fixture.addWorkspace()
+            let workspace = URL(fileURLWithPath: entry.workspace)
+            try await fixture.attachJira(to: entry)
+            var dependencies = fixture.checks.dependencies
+            dependencies.withJiraRemoval = { _, operation in
+                fixture.cleanup.beginUse(workspace)
+                fixture.cleanup.endUse(workspace)
+                try await operation()
+            }
+            fixture.cleanup = LocalActionsCleanup(
+                registry: LocalWorkspaceRegistry(directory: fixture.support), defaults: fixture.defaults,
+                dependencies: dependencies
+            )
+            await #expect(throws: (any Error).self) { try await fixture.cleanup.removeWorkspace(id: entry.workspace, force: true) }
+            fixture.expectWorkspaceDirectoriesExist(entry)
+        }
+
+        @Test func explicitlyConfirmedManualRemovalDiscardsLocalDataButRetainsBranch() async throws {
+            let fixture = try await Fixture()
+            defer { fixture.remove() }
+            let entry = try await fixture.addWorkspace()
+            let workspace = URL(fileURLWithPath: entry.workspace)
+            try Data("local commit\n".utf8).write(to: workspace.appendingPathComponent("tracked.txt"))
+            _ = try await Fixture.git(workspace, ["commit", "-am", "local work"])
+            let head = try await Fixture.git(workspace, ["rev-parse", "HEAD"])
+            try FileManager.default.createDirectory(at: workspace.appendingPathComponent("ignored"), withIntermediateDirectories: true)
+            try Data("ignored data\n".utf8).write(to: workspace.appendingPathComponent("ignored/secret"))
+            fixture.checks.completed = false
+            await fixture.cleanup.refresh(now: fixture.now)
+            #expect(fixture.cleanup.summaries.first?.canRemove == true)
+            #expect(fixture.cleanup.summaries.first?.canForceRemove == true)
+            #expect((fixture.cleanup.summaries.first?.sizeBytes ?? 0) > 0)
+            _ = await fixture.cleanup.clean(now: fixture.now)
+            fixture.expectWorkspaceDirectoriesExist(entry)
+            try await fixture.cleanup.removeWorkspace(id: entry.workspace)
+            #expect(!LocalWorkspaceSafety.exists(workspace))
+            #expect(try await Fixture.git(fixture.clone, ["rev-parse", "refs/heads/preek/fixture.invalid/owner/repo/pr-1"]) == head)
+        }
+
+        @Test(arguments: ["index.lock", "config.lock", "refs/heads/main.lock"])
+        func manualRemovalStillRefusesEveryGitLock(_ name: String) async throws {
+            let fixture = try await Fixture()
+            defer { fixture.remove() }
+            let entry = try await fixture.addWorkspace()
+            let file = fixture.clone.appendingPathComponent(".git").appendingPathComponent(name)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("locked\n".utf8).write(to: file)
+            await fixture.cleanup.refresh(now: fixture.now)
+            #expect(fixture.cleanup.summaries.first?.canRemove == false)
+            #expect(fixture.cleanup.summaries.first?.canForceRemove == false)
+            await #expect(throws: (any Error).self) { try await fixture.cleanup.removeWorkspace(id: entry.workspace) }
+            await #expect(throws: (any Error).self) { try await fixture.cleanup.removeWorkspace(id: entry.workspace, force: true) }
+            fixture.expectWorkspaceDirectoriesExist(entry)
+        }
+
+        @Test func managedJiraWorkspaceIsNotPermanentlyExempt() async throws {
+            let fixture = try await Fixture()
+            defer { fixture.remove() }
+            let record = try await fixture.addJiraWorkspace()
+            _ = await fixture.cleanup.clean(now: fixture.now)
+            #expect(!LocalWorkspaceSafety.exists(URL(fileURLWithPath: record.workspace)))
+            #expect(fixture.checks.removalCount == 1)
+            #expect(try await Fixture.git(fixture.clone, ["rev-parse", record.branch]) == fixture.initial)
+            #expect(LocalWorkspaceSafety.ownedFile(URL(fileURLWithPath: record.state).appendingPathComponent("jira-owned")))
+        }
+
+        @Test func borrowedJiraCheckoutIsNeverRemovedEvenManually() async throws {
+            let fixture = try await Fixture()
+            defer { fixture.remove() }
+            let state = fixture.directory.appendingPathComponent(".preek-existing/task-1")
+            try FileManager.default.createDirectory(at: state, withIntermediateDirectories: true)
+            fixture.checks.jira = [.init(
+                workspace: fixture.clone.path, state: state.path, clone: fixture.clone.path,
+                common: fixture.clone.appendingPathComponent(".git").path, repository: "", remote: "",
+                branch: "refs/heads/main", baseSHA: fixture.initial,
+                tickets: ["https://jira.invalid/browse/TASK-1"], pullRequest: nil
+            )]
+            await fixture.cleanup.refresh(now: fixture.now.addingTimeInterval(-86400))
+            _ = await fixture.cleanup.clean(now: fixture.now)
+            await #expect(throws: (any Error).self) { try await fixture.cleanup.removeWorkspace(id: fixture.clone.path) }
+            await #expect(throws: (any Error).self) { try await fixture.cleanup.removeWorkspace(id: fixture.clone.path, force: true) }
+            #expect(LocalWorkspaceSafety.ownedDirectory(fixture.clone))
+            #expect(fixture.cleanup.summaries.first?.canRemove == false)
+            #expect(fixture.cleanup.summaries.first?.canForceRemove == false)
+            #expect(fixture.cleanup.summaries.first?.sizeBytes == nil)
+        }
+
+        @Test func reopeningDuringFinalRemoteCheckPreventsRemovalAndClearsGrace() async throws {
+            let fixture = try await Fixture()
+            defer { fixture.remove() }
+            let entry = try await fixture.addWorkspace()
+            var checks = 0
+            fixture.checks.onCheck = {
+                checks += 1
+                if checks == 2 {
+                    fixture.checks.completed = false
+                }
+            }
+            _ = await fixture.cleanup.clean(now: fixture.now)
+            fixture.expectWorkspaceDirectoriesExist(entry)
+            fixture.checks.onCheck = nil
+            fixture.checks.completed = true
+            _ = await fixture.cleanup.clean(now: fixture.now.addingTimeInterval(1))
+            fixture.expectWorkspaceDirectoriesExist(entry)
+        }
+
+        @Test func summarySizeDoesNotFollowSymlinksOutsideWorkspace() async throws {
+            let fixture = try await Fixture()
+            defer { fixture.remove() }
+            let entry = try await fixture.addWorkspace()
+            let workspace = URL(fileURLWithPath: entry.workspace)
+            await fixture.cleanup.refresh(now: fixture.now)
+            let before = try #require(fixture.cleanup.summaries.first?.sizeBytes)
+            let outside = fixture.directory.appendingPathComponent("outside")
+            try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+            try Data(repeating: 42, count: 1_000_000).write(to: outside.appendingPathComponent("private"))
+            try FileManager.default.createSymbolicLink(at: workspace.appendingPathComponent("outside-link"), withDestinationURL: outside)
+            await fixture.cleanup.refresh(now: fixture.now)
+            #expect(fixture.cleanup.summaries.first?.sizeBytes == before)
+        }
+
+        @Test func handoffUseResetsGraceAcrossControllerRecreation() async throws {
+            let fixture = try await Fixture()
+            defer { fixture.remove() }
+            let entry = try await fixture.addWorkspace()
+            let workspace = URL(fileURLWithPath: entry.workspace)
+            fixture.cleanup.beginUse(workspace)
+            fixture.cleanup.endUse(workspace)
+            fixture.cleanup = LocalActionsCleanup(
+                registry: LocalWorkspaceRegistry(directory: fixture.support), defaults: fixture.defaults,
+                dependencies: fixture.checks.dependencies
+            )
+            _ = await fixture.cleanup.clean(now: fixture.now)
+            fixture.expectWorkspaceDirectoriesExist(entry)
+            _ = await fixture.cleanup.clean(now: fixture.now.addingTimeInterval(86400))
+            #expect(!LocalWorkspaceSafety.exists(workspace))
+        }
+
+        @Test func everyLinkedPRAndJiraIssueMustBeConfirmedTerminal() async throws {
+            let fixture = try await Fixture()
+            defer { fixture.remove() }
+            let entry = try await fixture.addWorkspace()
+            try await fixture.attachJira(to: entry)
+            let other = try #require(URL(string: "https://fixture.invalid/owner/repo/pull/2"))
+            fixture.checks.jira[0].linkedPullRequests = [other]
+            fixture.checks.activeURLs = [other]
+            _ = await fixture.cleanup.clean(now: fixture.now)
+            fixture.expectWorkspaceDirectoriesExist(entry)
+            #expect(fixture.cleanup.summaries.first?.associations.count == 3)
+            fixture.checks.activeURLs = []
+            fixture.checks.jiraUnknown = true
+            _ = await fixture.cleanup.clean(now: fixture.now.addingTimeInterval(86400))
+            fixture.expectWorkspaceDirectoriesExist(entry)
+            fixture.checks.jiraUnknown = false
+            _ = await fixture.cleanup.clean(now: fixture.now.addingTimeInterval(86401))
+            fixture.expectWorkspaceDirectoriesExist(entry)
+            _ = await fixture.cleanup.clean(now: fixture.now.addingTimeInterval(172_801))
+            #expect(!LocalWorkspaceSafety.exists(URL(fileURLWithPath: entry.workspace)))
+        }
+
+        @Test(arguments: ["intentional", "unexpected"])
+        func missingWorkspacesAreOmittedFromSummaries(_ scenario: String) async throws {
+            let fixture = try await Fixture()
+            defer { fixture.remove() }
+            let entry = try await fixture.addWorkspace()
+            if scenario == "intentional" {
+                _ = await fixture.cleanup.clean(now: fixture.now)
+            } else {
+                _ = try await Fixture.git(fixture.clone, ["worktree", "remove", entry.workspace])
+            }
+            fixture.checks.onCheck = { Issue.record("Missing worktrees must not require remote status checks") }
+            await fixture.cleanup.refresh(now: fixture.now)
+            #expect(fixture.cleanup.summaries.isEmpty)
+            #expect(try fixture.configuration().workspaces.contains(entry))
+        }
+
+        @Test func danglingSymlinksAreNotHiddenAsMissingWorktrees() async throws {
+            let fixture = try await Fixture()
+            defer { fixture.remove() }
+            let entry = try await fixture.addWorkspace()
+            _ = try await Fixture.git(fixture.clone, ["worktree", "remove", entry.workspace])
+            try FileManager.default.createSymbolicLink(atPath: entry.workspace, withDestinationPath: fixture.directory.appendingPathComponent("absent").path)
+            await fixture.cleanup.refresh(now: fixture.now)
+            #expect(fixture.cleanup.summaries.map(\.id) == [entry.workspace])
+            #expect(fixture.cleanup.summaries.first?.canForceRemove == false)
+        }
+
+        @Test func recreatedWorkspaceIsVisibleAndLaterRemovalIsOmitted() async throws {
+            let fixture = try await Fixture()
+            defer { fixture.remove() }
+            let entry = try await fixture.addWorkspace()
+            let workspace = URL(fileURLWithPath: entry.workspace)
+            _ = await fixture.cleanup.clean(now: fixture.now)
+            #expect(!LocalWorkspaceSafety.exists(workspace))
+            let identity = try LocalWorkspaceService.identity(for: fixture.request().url)
+            let layout = LocalWorkspaceSafety.Layout(root: fixture.root, identity: identity)
+            _ = try await Fixture.git(fixture.clone, ["worktree", "add", "--", workspace.path, identity.branch])
+            try Data((fixture.initial + "\n").utf8).write(to: layout.state.appendingPathComponent("prepared-sha"))
+            try fixture.cleanup.register(
+                pullRequest: fixture.request(),
+                workspace: .init(layout: layout, clone: fixture.clone, headSHA: fixture.initial, baseSHA: fixture.initial)
+            )
+            await fixture.cleanup.refresh(now: fixture.now)
+            #expect(fixture.cleanup.summaries.map(\.id) == [entry.workspace])
+            _ = try await Fixture.git(fixture.clone, ["worktree", "remove", "--", workspace.path])
+            await fixture.cleanup.refresh(now: fixture.now)
+            #expect(fixture.cleanup.summaries.isEmpty)
+        }
+
+        @Test func initializationDoesNotStartReconciliation() {
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let initial = LocalActionsCleanup.WorkspaceSummary(
+                id: "/fixture", workspace: "/fixture", associations: [], sizeBytes: 42, status: "Fixture", canRemove: false
+            )
+            let cleanup = LocalActionsCleanup(registry: LocalWorkspaceRegistry(directory: directory), dependencies: .init(
+                jiraRecords: { Issue.record("Unexpected initialization reconciliation"); return [] },
+                withJiraRemoval: { _, _ in Issue.record("Unexpected initialization removal") },
+                pullRequestCompleted: { _ in Issue.record("Unexpected initialization PR check"); return false },
+                jiraCompleted: { _ in Issue.record("Unexpected initialization Jira check"); return false },
+                workspaceProcesses: { _ in Issue.record("Unexpected initialization process check"); return [] }
+            ), initialSummaries: [initial])
+            #expect(cleanup.summaries == [initial])
+            #expect(initial.canForceRemove == false)
+            #expect(!cleanup.refreshing)
+            #expect(cleanup.error == nil)
+        }
+
+        @Test func cachedPRDiscoveryDoesNotPreventRepeatedCleanupAndRecreation() async throws {
+            let fixture = try await Fixture()
+            defer { fixture.remove() }
+            let prepared = try await fixture.prepareWorkspace()
+            let request = fixture.request()
+            let identity = try LocalWorkspaceService.identity(for: request.url)
+            let details = LocalPullRequestAPI.Details(
+                title: "PR", body: nil, url: request.url,
+                head: .init(sha: fixture.initial, ref: identity.branch, repository: .init(fullName: "owner/repo")),
+                base: .init(sha: fixture.initial, ref: "main", repository: .init(fullName: "owner/repo"))
+            )
+            let coordinator = JiraWorkspaceCoordinator(
+                directory: fixture.directory.appendingPathComponent("jira-registry"),
+                dependencies: .init(
+                    chooseWorkspace: { _ in Issue.record("Unexpected workspace choice"); return nil },
+                    details: { _ in details },
+                    evidence: { _ in Issue.record("Unexpected association lookup"); return "" }
+                )
+            )
+            try await coordinator.remember(pullRequest: request.url, workspace: prepared)
+            fixture.cleanup = LocalActionsCleanup(
+                registry: LocalWorkspaceRegistry(directory: fixture.support), defaults: fixture.defaults,
+                dependencies: .init(
+                    jiraRecords: { try coordinator.recordsForCleanup() },
+                    withJiraRemoval: { record, operation in try await coordinator.withCleanupRemoval(record, operation: operation) },
+                    pullRequestCompleted: { _ in true },
+                    jiraCompleted: { _ in Issue.record("A PR discovery record has no Jira owner"); return false },
+                    workspaceProcesses: { _ in [] }
+                )
+            )
+            await fixture.cleanup.refresh(now: fixture.now.addingTimeInterval(-86400))
+            _ = await fixture.cleanup.clean(now: fixture.now)
+            #expect(!LocalWorkspaceSafety.exists(prepared.url))
+            let metadata = LocalWorkspaceService.Metadata(headSHA: fixture.initial, baseSHA: fixture.initial, title: "Untitled")
+            let recreated = try await LocalWorkspaceService.shared.prepare(
+                pullRequestURL: request.url, clone: fixture.clone, root: fixture.root
+            ) { metadata }
+            #expect(recreated.url == prepared.url)
+            try fixture.cleanup.register(pullRequest: request, workspace: recreated)
+            try await coordinator.remember(pullRequest: request.url, workspace: recreated)
+            await fixture.cleanup.refresh(now: fixture.now.addingTimeInterval(1))
+            _ = await fixture.cleanup.clean(now: fixture.now.addingTimeInterval(86401))
+            #expect(!LocalWorkspaceSafety.exists(prepared.url))
         }
     }
 #endif

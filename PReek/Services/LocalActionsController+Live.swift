@@ -6,7 +6,7 @@
     @MainActor
     extension LocalActionsController {
         private static let localActionLogger = Logger(subsystem: "de.max-heidinger.PReek", category: "LocalActions")
-        private static let jiraWorkspaces: JiraWorkspaceCoordinator = .init(dependencies: .init(
+        static let jiraWorkspaces: JiraWorkspaceCoordinator = .init(dependencies: .init(
             chooseWorkspace: { candidates in
                 let alert = NSAlert()
                 alert.messageText = String(localized: "Choose a linked workspace")
@@ -53,8 +53,11 @@
                 },
                 registerWorkspace: { request, workspace in
                     try LocalActionsCleanup.shared.register(pullRequest: request, workspace: workspace)
+                    LocalActionsCleanup.shared.noteUse(workspace.url)
                 },
                 openEditor: { editor, workspace in
+                    LocalActionsCleanup.shared.beginUse(workspace)
+                    defer { LocalActionsCleanup.shared.endUse(workspace) }
                     _ = try await NSWorkspace.shared.open(
                         [workspace],
                         withApplicationAt: editor.applicationURL,
@@ -62,6 +65,10 @@
                     )
                 },
                 launchAgent: { action, pullRequestURL, workspace, executable in
+                    let lock = try LocalWorkspaceLock(state: workspace.state)
+                    defer { withExtendedLifetime(lock) {} }
+                    LocalActionsCleanup.shared.beginUse(workspace.url)
+                    defer { LocalActionsCleanup.shared.endUse(workspace.url) }
                     try await LocalAgentLauncher.launch(action, pullRequestURL: pullRequestURL, workspace: workspace, executable: executable)
                 },
                 showError: { error in
@@ -119,6 +126,10 @@
                                 await dialog.chooseRepository(recent: recent, branch: branch)
                             }
                         ) else { return false }
+                        let lock = try LocalWorkspaceLock(state: workspace.state)
+                        defer { withExtendedLifetime(lock) {} }
+                        LocalActionsCleanup.shared.beginUse(workspace.url)
+                        defer { LocalActionsCleanup.shared.endUse(workspace.url) }
                         try Task.checkCancellation()
                         await dialog.startingAgent()
                         try Task.checkCancellation()

@@ -579,10 +579,6 @@ class PullRequestsViewModel: ObservableObject {
 
             await cleanupPullRequests()
             await MainActor.run {
-                #if os(macOS)
-                    LocalActionsCleanup.shared.updateTrackedPullRequests(Array(self.presentationState.latestPullRequests.values))
-                    LocalActionsCleanup.shared.runIfNeeded()
-                #endif
                 self.shouldApplyCurrentRefreshImmediately = false
             }
             logger.info("Finished fetching notifications")

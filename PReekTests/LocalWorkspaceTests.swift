@@ -44,6 +44,8 @@
             let rebaseHead = registration.appendingPathComponent("REBASE_HEAD")
             let saved = Data((original.headSHA + "\n").utf8)
             try saved.write(to: rebaseHead)
+            let tree = try await Fixture.git(original.url, ["rev-parse", "HEAD^{tree}"])
+            try Data((tree + "\n").utf8).write(to: registration.appendingPathComponent("AUTO_MERGE"))
             if state != "completed" {
                 try FileManager.default.createDirectory(at: registration.appendingPathComponent(state), withIntermediateDirectories: false)
             }
@@ -969,7 +971,15 @@
             let suite = "LocalWorkspaceTests.\(UUID().uuidString)"
             let defaults = try #require(UserDefaults(suiteName: suite))
             defer { defaults.removePersistentDomain(forName: suite) }
-            let cleanup = LocalActionsCleanup(registry: LocalWorkspaceRegistry(directory: fixture.directory.appendingPathComponent("registry")), defaults: defaults)
+            let cleanup = LocalActionsCleanup(registry: LocalWorkspaceRegistry(directory: fixture.directory.appendingPathComponent("registry")), defaults: defaults, dependencies: .init(
+                jiraRecords: { [] }, withJiraRemoval: { _, _ in
+                    Issue.record("PR-only cleanup must not invoke Jira removal.")
+                    throw LocalActionError(message: "Unexpected Jira removal")
+                }, pullRequestCompleted: { _ in true }, jiraCompleted: { _ in
+                    Issue.record("PR-only cleanup must not check Jira.")
+                    return false
+                }, workspaceProcesses: { _ in [] }
+            ))
             let request = try PullRequest(
                 id: "pr-1", repository: Repository(name: "owner/repo", url: #require(URL(string: "https://fixture.invalid/owner/repo"))),
                 author: User.preview(login: "author"), title: "PR", number: 1, status: .closed,
@@ -978,6 +988,7 @@
             )
             try cleanup.register(pullRequest: request, workspace: recovered)
             cleanup.setEnabled(true)
+            await cleanup.refresh(now: Date())
             let configuration = try cleanup.registry.read()
             #expect(configuration.workspaces.map(\.workspace) == [recovered.url.path])
             let eligible = Date().addingTimeInterval(86401)

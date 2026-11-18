@@ -14,6 +14,7 @@
             let issue = JiraIssue(id: "100", key: "TASK-42", summary: "Implement task", status: "Open", url: URL(string: "https://jira.invalid/context/browse/TASK-42")!, description: "Fresh description", comments: ["First", "Last"])
             let request = URL(string: "https://fixture.invalid/owner/repo/pull/1")!
             var details: LocalPullRequestAPI.Details?
+            var detailsByURL: [URL: LocalPullRequestAPI.Details] = [:]
             var discussion = ""
             var repositoryChoices = 0
             var workspaceChoices = 0
@@ -69,7 +70,7 @@
                         if self.unavailableRequests.contains(url) {
                             throw LocalActionError(message: "Unavailable PR")
                         }
-                        return try #require(self.details)
+                        return try #require(self.detailsByURL[url] ?? self.details)
                     },
                     evidence: { _ in self.discussion },
                     reportUnavailablePullRequest: { _ in self.unavailableReports += 1 },
@@ -86,12 +87,17 @@
                 ))
             }
 
-            func setDetails(branch: String, body: String? = nil, repository: String = "owner/repo") {
-                details = LocalPullRequestAPI.Details(
-                    title: "PR", body: body, url: request,
+            func setDetails(branch: String, body: String? = nil, repository: String = "owner/repo", url: URL? = nil) {
+                let value = LocalPullRequestAPI.Details(
+                    title: "PR", body: body, url: url ?? request,
                     head: .init(sha: base, ref: branch, repository: .init(fullName: repository)),
                     base: .init(sha: base, ref: "main", repository: .init(fullName: "owner/repo"))
                 )
+                if let url {
+                    detailsByURL[url] = value
+                } else {
+                    details = value
+                }
             }
 
             func git(_ directory: URL, _ arguments: [String]) async throws -> String {
@@ -260,7 +266,150 @@
             #expect(try String(contentsOf: workspace.url.appendingPathComponent("local"), encoding: .utf8) == "preserve\n")
         }
 
-        @Test func priorPullRequestWorktreeIsAdoptedAndProtectedFromQueryCleanup() async throws {
+        @Test func retainsTwoPullRequestsAndTwoTicketsAcrossDiscoveryAndReload() async throws {
+            let fixture = try await Fixture()
+            defer { fixture.remove() }
+            let coordinator = fixture.coordinator()
+            let workspace = try #require(try await coordinator.prepare(issue: fixture.issue, root: fixture.root, chooseRepository: fixture.chooseRepository))
+            let branch = try await fixture.git(workspace.url, ["symbolic-ref", "--short", "HEAD"])
+            let secondRequest = try #require(URL(string: "https://fixture.invalid/owner/repo/pull/2"))
+            let secondIssue = try JiraIssue(id: "101", key: "TASK-43", summary: "Related task", status: "Open",
+                                            url: #require(URL(string: "https://jira.invalid/context/browse/TASK-43")))
+            fixture.setDetails(branch: branch, body: fixture.issue.url.absoluteString)
+            _ = try #require(try await coordinator.associatedWorkspace(for: fixture.request))
+            fixture.setDetails(branch: branch, body: fixture.issue.url.absoluteString + "\n" + secondIssue.url.absoluteString, url: secondRequest)
+            _ = try #require(try await coordinator.associatedWorkspace(for: secondRequest))
+            try await coordinator.remember(pullRequest: secondRequest, workspace: workspace)
+            fixture.unavailableRequests.insert(fixture.request)
+            let associated = try #require(try await fixture.coordinator().prepare(issue: secondIssue, root: fixture.root, chooseRepository: fixture.chooseRepository))
+            #expect(associated.url == workspace.url)
+            let record = try #require(try fixture.coordinator().recordsForCleanup().first)
+            #expect(record.pullRequest == fixture.request)
+            #expect(record.allPullRequests == [fixture.request, secondRequest])
+            #expect(record.tickets == [fixture.issue.url.absoluteString, secondIssue.url.absoluteString])
+        }
+
+        @Test func cleanupRetainsAssociationsAndReopensAtRetainedCommitWithoutReset() async throws {
+            let fixture = try await Fixture()
+            defer { fixture.remove() }
+            let coordinator = fixture.coordinator()
+            let workspace = try #require(try await coordinator.prepare(issue: fixture.issue, root: fixture.root, chooseRepository: fixture.chooseRepository))
+            try Data("retained commit\n".utf8).write(to: workspace.url.appendingPathComponent("tracked"))
+            _ = try await fixture.git(workspace.url, ["commit", "-am", "retained work"])
+            let retained = try await fixture.git(workspace.url, ["rev-parse", "HEAD"])
+            let record = try #require(try coordinator.recordsForCleanup().first)
+            try await coordinator.withCleanupRemoval(record) {
+                let lock = try LocalWorkspaceLock(state: workspace.state)
+                defer { withExtendedLifetime(lock) {} }
+                _ = try await fixture.git(fixture.clone, ["worktree", "remove", "--", workspace.url.path])
+            }
+            let removed = try #require(try fixture.coordinator().recordsForCleanup().first)
+            #expect(removed.removed == true)
+            #expect(removed.tickets == record.tickets)
+            #expect(!LocalWorkspaceSafety.exists(workspace.url))
+            fixture.branchSelection = "replacement-branch"
+            let reopened = try #require(try await fixture.coordinator().prepare(issue: fixture.issue, root: fixture.root, chooseRepository: fixture.chooseRepository))
+            #expect(reopened.url == workspace.url)
+            #expect(reopened.headSHA == retained)
+            #expect(try await fixture.git(reopened.url, ["symbolic-ref", "-q", "HEAD"]) == record.branch)
+            #expect(try fixture.coordinator().recordsForCleanup().first?.removed == nil)
+            #expect(LocalWorkspaceSafety.ownedFile(workspace.state.appendingPathComponent("jira-owned")))
+            #expect(try String(contentsOf: reopened.url.appendingPathComponent("tracked"), encoding: .utf8) == "retained commit\n")
+        }
+
+        @Test func cleanupRejectsStaleRecordAndPreservesCallbackFailure() async throws {
+            let fixture = try await Fixture()
+            defer { fixture.remove() }
+            let coordinator = fixture.coordinator()
+            let workspace = try #require(try await coordinator.prepare(issue: fixture.issue, root: fixture.root, chooseRepository: fixture.chooseRepository))
+            let record = try #require(try coordinator.recordsForCleanup().first)
+            fixture.setDetails(branch: "task-42", body: fixture.issue.url.absoluteString)
+            _ = try #require(try await coordinator.associatedWorkspace(for: fixture.request))
+            await #expect(throws: LocalActionError.self) {
+                try await coordinator.withCleanupRemoval(record) {
+                    Issue.record("Stale associations must not reach removal")
+                }
+            }
+            let current = try #require(try coordinator.recordsForCleanup().first)
+            await #expect(throws: LocalActionError.self) {
+                try await coordinator.withCleanupRemoval(current) {
+                    throw LocalActionError(message: "Removal refused")
+                }
+            }
+            #expect(try coordinator.recordsForCleanup() == [current])
+            #expect(LocalWorkspaceSafety.ownedDirectory(workspace.url))
+        }
+
+        @Test(arguments: [false, true])
+        func reopeningNeverOverwritesOccupiedPathOrMovedBranch(moved: Bool) async throws {
+            let fixture = try await Fixture()
+            defer { fixture.remove() }
+            let coordinator = fixture.coordinator()
+            let workspace = try #require(try await coordinator.prepare(issue: fixture.issue, root: fixture.root, chooseRepository: fixture.chooseRepository))
+            let record = try #require(try coordinator.recordsForCleanup().first)
+            try await coordinator.withCleanupRemoval(record) {
+                _ = try await fixture.git(fixture.clone, ["worktree", "remove", "--", workspace.url.path])
+            }
+            let protected: URL
+            if moved {
+                protected = fixture.directory.appendingPathComponent("moved-checkout")
+                _ = try await fixture.git(fixture.clone, ["worktree", "add", "--", protected.path, String(record.branch.dropFirst("refs/heads/".count))])
+            } else {
+                protected = workspace.url
+                try FileManager.default.createDirectory(at: protected, withIntermediateDirectories: false)
+            }
+            try Data("keep\n".utf8).write(to: protected.appendingPathComponent("local"))
+            await #expect(throws: LocalActionError.self) {
+                _ = try await coordinator.prepare(issue: fixture.issue, root: fixture.root, chooseRepository: fixture.chooseRepository)
+            }
+            #expect(try String(contentsOf: protected.appendingPathComponent("local"), encoding: .utf8) == "keep\n")
+            #expect(try coordinator.recordsForCleanup().first?.removed == true)
+        }
+
+        @Test(arguments: [false, true])
+        func reopeningAdoptedPullRequestRequiresOriginalManagedLayout(managed: Bool) async throws {
+            let fixture = try await Fixture()
+            defer { fixture.remove() }
+            let identity = try LocalWorkspaceService.identity(for: fixture.request)
+            let layout = LocalWorkspaceSafety.Layout(root: fixture.root, identity: identity, workspaceName: "ticket-work--pr-1")
+            let checkout = managed ? layout.workspace : fixture.directory.appendingPathComponent("borrowed-checkout")
+            let state = managed ? layout.state : fixture.directory.appendingPathComponent("borrowed-state")
+            try FileManager.default.createDirectory(at: state, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: checkout.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if managed {
+                try Data("ticket-work--pr-1".utf8).write(to: state.appendingPathComponent("workspace-name"))
+                try Data(fixture.base.utf8).write(to: state.appendingPathComponent("prepared-sha"))
+            }
+            let branch = managed ? identity.branch : "feature/ticket"
+            _ = try await fixture.git(fixture.clone, ["worktree", "add", "-b", branch, "--", checkout.path, fixture.base])
+            _ = try await fixture.git(checkout, ["config", "branch.\(branch).remote", "origin"])
+            _ = try await fixture.git(checkout, ["config", "branch.\(branch).merge", "refs/heads/feature/ticket"])
+            fixture.setDetails(branch: "feature/ticket", body: fixture.issue.url.absoluteString)
+            let workspace = managed
+                ? LocalWorkspaceService.PreparedWorkspace(layout: layout, clone: fixture.clone, headSHA: fixture.base, baseSHA: fixture.base)
+                : LocalWorkspaceService.PreparedWorkspace(checkout: checkout, state: state, headSHA: fixture.base, baseSHA: fixture.base)
+            let coordinator = fixture.coordinator()
+            try await coordinator.remember(pullRequest: fixture.request, workspace: workspace)
+            _ = try #require(try await coordinator.prepare(issue: fixture.issue, root: fixture.root, chooseRepository: fixture.chooseRepository))
+            let record = try #require(try coordinator.recordsForCleanup().first)
+            try await coordinator.withCleanupRemoval(record) {
+                _ = try await fixture.git(fixture.clone, ["worktree", "remove", "--", checkout.path])
+            }
+            if managed {
+                let reopened = try #require(try await coordinator.prepare(issue: fixture.issue, root: fixture.root, chooseRepository: fixture.chooseRepository))
+                #expect(reopened.url.path == checkout.path)
+                #expect(try await fixture.git(reopened.url, ["symbolic-ref", "-q", "HEAD"]) == identity.branchReference)
+                #expect(try coordinator.recordsForCleanup().first?.removed == nil)
+            } else {
+                await #expect(throws: LocalActionError.self) {
+                    _ = try await coordinator.prepare(issue: fixture.issue, root: fixture.root, chooseRepository: fixture.chooseRepository)
+                }
+                #expect(!LocalWorkspaceSafety.exists(checkout))
+                #expect(try coordinator.recordsForCleanup().first?.removed == true)
+            }
+        }
+
+        @Test func borrowedPullRequestCheckoutRemainsProtectedWhenAllAssociationsComplete() async throws {
             let fixture = try await Fixture()
             defer { fixture.remove() }
             let checkout = fixture.directory.appendingPathComponent("prior-pr-work")
@@ -281,14 +430,70 @@
             defer { defaults.removePersistentDomain(forName: suite) }
             let registry = LocalWorkspaceRegistry(directory: fixture.directory.appendingPathComponent("cleanup"))
             try registry.save([.init(workspace: checkout.path, state: state.path, clone: fixture.clone.path,
-                                     pullRequest: "fixture.invalid/owner/repo/pull/1", eligibleSince: 0)])
-            let cleanup = LocalActionsCleanup(registry: registry, defaults: defaults)
-            cleanup.updateTrackedPullRequests([], now: Date(timeIntervalSince1970: 100_000))
-            #expect(registry.workspaces.first?.eligibleSince == nil)
+                                     pullRequest: "fixture.invalid/owner/repo/pull/1")])
+            let cleanup = LocalActionsCleanup(registry: registry, defaults: defaults, dependencies: .init(
+                jiraRecords: { try coordinator.recordsForCleanup() },
+                withJiraRemoval: { record, operation in try await coordinator.withCleanupRemoval(record, operation: operation) },
+                pullRequestCompleted: { _ in true },
+                jiraCompleted: { _ in true },
+                workspaceProcesses: { _ in [] }
+            ))
             cleanup.setEnabled(true)
-            #expect(await cleanup.clean(now: Date(timeIntervalSince1970: 200_000)).isEmpty)
+            _ = await cleanup.clean(now: Date(timeIntervalSince1970: 100_000))
+            _ = await cleanup.clean(now: Date(timeIntervalSince1970: 200_000))
+            await #expect(throws: LocalActionError.self) {
+                try await cleanup.removeWorkspace(id: checkout.path)
+            }
             #expect(LocalWorkspaceSafety.ownedDirectory(checkout))
             #expect(try String(contentsOf: checkout.appendingPathComponent("local"), encoding: .utf8) == "existing PR work\n")
+        }
+
+        @Test func managedWorkspaceCleanupRequiresEveryLinkedIssueAndPullRequestThenRetainsIdentity() async throws {
+            let fixture = try await Fixture()
+            defer { fixture.remove() }
+            let coordinator = fixture.coordinator()
+            let workspace = try #require(try await coordinator.prepare(issue: fixture.issue, root: fixture.root, chooseRepository: fixture.chooseRepository))
+            let secondRequest = try #require(URL(string: "https://fixture.invalid/owner/repo/pull/2"))
+            let secondIssue = try JiraIssue(id: "101", key: "TASK-43", summary: "Related task", status: "Open",
+                                            url: #require(URL(string: "https://jira.invalid/context/browse/TASK-43")))
+            fixture.setDetails(branch: "task-42", body: fixture.issue.url.absoluteString)
+            _ = try #require(try await coordinator.associatedWorkspace(for: fixture.request))
+            fixture.setDetails(branch: "task-42", body: fixture.issue.url.absoluteString + "\n" + secondIssue.url.absoluteString, url: secondRequest)
+            _ = try #require(try await coordinator.associatedWorkspace(for: secondRequest))
+            fixture.unavailableRequests.insert(fixture.request)
+            _ = try #require(try await coordinator.prepare(issue: secondIssue, root: fixture.root, chooseRepository: fixture.chooseRepository))
+            let suite = "JiraWorkspaceCompletion.\(UUID().uuidString)"
+            let defaults = try #require(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let registry = LocalWorkspaceRegistry(directory: fixture.directory.appendingPathComponent("cleanup"))
+            var completedRequests: Set<URL> = [fixture.request]
+            var completedTickets: Set<URL> = [fixture.issue.url, secondIssue.url]
+            let cleanup = LocalActionsCleanup(registry: registry, defaults: defaults, dependencies: .init(
+                jiraRecords: { try coordinator.recordsForCleanup() },
+                withJiraRemoval: { record, operation in try await coordinator.withCleanupRemoval(record, operation: operation) },
+                pullRequestCompleted: { completedRequests.contains($0) },
+                jiraCompleted: { completedTickets.contains($0) },
+                workspaceProcesses: { _ in [] }
+            ))
+            cleanup.setEnabled(true)
+            _ = await cleanup.clean(now: Date(timeIntervalSince1970: 100_000))
+            _ = await cleanup.clean(now: Date(timeIntervalSince1970: 200_000))
+            #expect(LocalWorkspaceSafety.ownedDirectory(workspace.url))
+            completedRequests.insert(secondRequest)
+            completedTickets.remove(secondIssue.url)
+            _ = await cleanup.clean(now: Date(timeIntervalSince1970: 300_000))
+            _ = await cleanup.clean(now: Date(timeIntervalSince1970: 400_000))
+            #expect(LocalWorkspaceSafety.ownedDirectory(workspace.url))
+            completedTickets.insert(secondIssue.url)
+            _ = await cleanup.clean(now: Date(timeIntervalSince1970: 500_000))
+            _ = await cleanup.clean(now: Date(timeIntervalSince1970: 586_399))
+            #expect(LocalWorkspaceSafety.ownedDirectory(workspace.url))
+            _ = await cleanup.clean(now: Date(timeIntervalSince1970: 586_400))
+            #expect(!LocalWorkspaceSafety.exists(workspace.url))
+            let removed = try #require(try coordinator.recordsForCleanup().first)
+            #expect(removed.removed == true)
+            #expect(removed.allPullRequests == [fixture.request, secondRequest])
+            #expect(removed.tickets == [fixture.issue.url.absoluteString, secondIssue.url.absoluteString])
         }
 
         @Test func recentRepositoryChoicePersistsAcrossTicketsAndCoordinatorInstances() async throws {

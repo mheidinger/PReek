@@ -10,6 +10,9 @@ final class PReekAppState: ObservableObject {
     let jiraIssuesViewModel: JiraIssuesViewModel
 
     private let logger = Logger()
+    #if os(macOS)
+        private lazy var workspaceCleanup = WorkspaceCleanupScheduler(cleanup: .shared)
+    #endif
 
     init() {
         let config = ConfigViewModel()
@@ -33,6 +36,9 @@ final class PReekAppState: ObservableObject {
 
         pullRequestsViewModel.triggerUpdatePullRequests()
         pullRequestsViewModel.startFetchTimer()
+        #if os(macOS)
+            workspaceCleanup.start()
+        #endif
         if !configViewModel.token.isEmpty {
             jiraIssuesViewModel.start()
         }

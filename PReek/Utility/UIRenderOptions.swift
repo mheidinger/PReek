@@ -21,7 +21,7 @@
 
         static let usage = """
         Usage:
-          PReek --render-ui settings --section general|github|jira|pull-requests|local-actions|about --output PATH.png
+          PReek --render-ui settings --section general|github|jira|pull-requests|local-actions|repository-mappings|workspace-management|about --output PATH.png
           PReek --render-ui main --view pull-requests|jira --state loaded|empty|loading|error --output PATH.png
           PReek --render-ui jira-launch --state loaded|loading --output PATH.png
           PReek --render-ui agent-prompt --view pull-requests|jira --output PATH.png

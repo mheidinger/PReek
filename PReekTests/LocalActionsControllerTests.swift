@@ -126,6 +126,37 @@
             }
         }
 
+        @Test(arguments: [false, true])
+        func workspaceListOpensExistingGitCheckoutWithoutPreparingIt(handoffFails: Bool) async throws {
+            let fixture = try Fixture()
+            defer { fixture.removePreferences() }
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let checkout = try LocalWorkspaceSafety.physicalURL(directory)
+            _ = try await LocalWorkspaceSafety.git(checkout, ["init"])
+            let editor = LocalEditor(id: "test.editor", name: "Test Editor", applicationURL: URL(fileURLWithPath: "/Applications/Test Editor.app"), icon: NSImage())
+            var opened: [URL] = []
+            let controller = fixture.controller {
+                $0.discoverEditors = { [editor] }
+                $0.prepareWorkspace = { _, _, _ in
+                    Issue.record("Opening a listed workspace must not prepare or reset it")
+                    return fixture.workspace
+                }
+                $0.openEditor = { selected, url in
+                    #expect(selected.id == editor.id)
+                    opened.append(url)
+                    if handoffFails {
+                        throw LocalActionError(message: "Editor failed")
+                    }
+                }
+            }
+            #expect(await controller.openWorkspaceInEditor(checkout) == !handoffFails)
+            #expect(opened == [checkout])
+            #expect(fixture.errors.count == (handoffFails ? 1 : 0))
+            #expect(fixture.registrations.isEmpty)
+        }
+
         @Test(arguments: [false, true], [false, true])
         func progressSurvivesPreparationAndApplicationHandoff(openEditor: Bool, handoffFails: Bool) async throws {
             let fixture = try Fixture(updateWarning: nil)

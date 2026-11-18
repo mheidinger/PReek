@@ -97,9 +97,19 @@ struct SettingsScreen: View {
     #if os(macOS)
         private var settingsNavigation: some View {
             HStack(spacing: 0) {
-                List(SettingsSection.allCases, selection: $selection) { section in
-                    Label(section.title, systemImage: section.symbol)
-                        .tag(section)
+                List(selection: $selection) {
+                    ForEach(SettingsSection.mainSections) { section in
+                        Label(section.title, systemImage: section.symbol)
+                            .tag(section)
+                        if section == .localActions {
+                            ForEach(SettingsSection.localActionSubsections) { subsection in
+                                Label(subsection.title, systemImage: subsection.symbol)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .padding(.leading, 12)
+                                    .tag(subsection)
+                            }
+                        }
+                    }
                 }
                 .listStyle(.sidebar)
                 .safeAreaInset(edge: .bottom) {
@@ -113,7 +123,7 @@ struct SettingsScreen: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding()
                 }
-                .frame(width: 200)
+                .frame(width: 240)
 
                 Divider()
 
@@ -157,7 +167,11 @@ struct SettingsScreen: View {
                             pullRequestSettings
                             ExcludedUsersTable(configViewModel: configViewModel)
                         case .localActions:
-                            LocalActionsSettingsView(localActions: localActions ?? .shared, cleanup: cleanup ?? .shared)
+                            LocalActionsSettingsView(localActions: localActions ?? .shared)
+                        case .repositoryMappings:
+                            RepositoryMappingsSettingsView(localActions: localActions ?? .shared)
+                        case .workspaceManagement:
+                            WorkspaceManagementView(cleanup: cleanup ?? .shared, localActions: localActions ?? .shared)
                         case .about:
                             info
                         }

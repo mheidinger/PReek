@@ -4,6 +4,30 @@
 
     @MainActor
     struct LocalActionsCleanupRegistryTests {
+        @MainActor
+        private final class Checks {
+            var completed = true
+            var unknown = false
+            var dependencies: LocalActionsCleanup.Dependencies {
+                .init(jiraRecords: { [] }, withJiraRemoval: { _, _ in
+                    Issue.record("PR-only cleanup must not invoke Jira removal.")
+                    throw LocalActionError(message: "Unexpected Jira removal")
+                }, pullRequestCompleted: { _ in
+                    if self.unknown {
+                        throw LocalActionError(message: "offline")
+                    }
+                    return self.completed
+                }, jiraCompleted: { _ in
+                    Issue.record("PR-only cleanup must not check Jira.")
+                    return false
+                }, workspaceProcesses: { _ in [] })
+            }
+        }
+
+        private func clocks(_ directory: URL) throws -> [String: [String: Any]] {
+            try #require(JSONSerialization.jsonObject(with: Data(contentsOf: directory.appendingPathComponent("workspace-cleanup-state.json"))) as? [String: [String: Any]])
+        }
+
         private func request(_ status: PullRequest.Status = .open) -> PullRequest {
             PullRequest(id: "pr", repository: Repository(name: "owner/repo", url: URL(string: "https://github.com/owner/repo")!), author: User.preview(login: "author"), title: "PR", number: 7, status: status, lastUpdated: Date(), events: [], url: URL(string: "https://github.com/owner/repo/pull/7")!, additions: 0, deletions: 0, approvalFrom: [], changesRequestedFrom: [])
         }
@@ -12,64 +36,80 @@
             try cleanup.registry.read()
         }
 
+        private func temporaryDirectory() throws -> URL {
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            return try LocalWorkspaceSafety.physicalURL(directory)
+        }
+
         private func workspace(root: URL, clone: URL) throws -> LocalWorkspaceService.PreparedWorkspace {
-            try LocalWorkspaceService.PreparedWorkspace(
+            let prepared = try LocalWorkspaceService.PreparedWorkspace(
                 layout: LocalWorkspaceSafety.Layout(
-                    root: root.resolvingSymlinksInPath(),
+                    root: root,
                     identity: LocalWorkspaceService.identity(for: request().url)
                 ),
                 clone: clone, headSHA: String(repeating: "a", count: 40), baseSHA: String(repeating: "b", count: 40)
             )
+            try FileManager.default.createDirectory(at: prepared.url, withIntermediateDirectories: true)
+            return prepared
         }
 
-        @Test func keepsOneEligibilityClockAcrossClosedMergedAndRemoved() throws {
-            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        @Test func directTerminalChecksPersistGraceAndReopeningResetsIt() async throws {
+            let directory = try temporaryDirectory()
             let suite = "LocalActionsCleanupRegistryTests.\(UUID().uuidString)"
             let defaults = try #require(UserDefaults(suiteName: suite))
             defer { defaults.removePersistentDomain(forName: suite) }
             defer { try? FileManager.default.removeItem(at: directory) }
-            let cleanup = LocalActionsCleanup(registry: LocalWorkspaceRegistry(directory: directory), defaults: defaults)
+            let checks = Checks()
+            let cleanup = LocalActionsCleanup(registry: LocalWorkspaceRegistry(directory: directory), defaults: defaults, dependencies: checks.dependencies)
             try cleanup.register(pullRequest: request(), workspace: workspace(root: directory.appendingPathComponent("worktrees"), clone: directory.appendingPathComponent("clone")))
+            let path = try #require(read(cleanup).workspaces.first?.workspace)
             let first = Date(timeIntervalSince1970: 100_000)
-            cleanup.updateTrackedPullRequests([request(.closed)], now: first)
-            cleanup.updateTrackedPullRequests([request(.merged)], now: first.addingTimeInterval(100))
-            cleanup.updateTrackedPullRequests([], now: first.addingTimeInterval(200))
-            #expect(try read(cleanup).workspaces.first?.eligibleSince == first.timeIntervalSince1970)
-            cleanup.updateTrackedPullRequests([request()], now: first.addingTimeInterval(300))
-            #expect(try read(cleanup).workspaces.first?.eligibleSince == nil)
-            cleanup.updateTrackedPullRequests([], now: first.addingTimeInterval(400))
-            #expect(try read(cleanup).workspaces.first?.eligibleSince == first.addingTimeInterval(400).timeIntervalSince1970)
+            await cleanup.refresh(now: first)
+            await cleanup.refresh(now: first.addingTimeInterval(100))
+            #expect(try clocks(directory)[path]?["eligibleSince"] as? Double == first.timeIntervalSince1970)
+            checks.unknown = true
+            await cleanup.refresh(now: first.addingTimeInterval(200))
+            #expect(try clocks(directory)[path]?["eligibleSince"] as? Double == first.timeIntervalSince1970)
+            checks.unknown = false
+            checks.completed = false
+            await cleanup.refresh(now: first.addingTimeInterval(300))
+            #expect(try clocks(directory)[path]?["eligibleSince"] == nil)
+            checks.completed = true
+            await cleanup.refresh(now: first.addingTimeInterval(400))
+            #expect(try clocks(directory)[path]?["eligibleSince"] as? Double == first.addingTimeInterval(400).timeIntervalSince1970)
         }
 
-        @Test func rootChangesKeepOldWorkspacesAndPersistEligibility() throws {
-            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        @Test func rootChangesKeepOldWorkspacesAndPersistEligibility() async throws {
+            let directory = try temporaryDirectory()
             let suite = "LocalActionsCleanupRegistryTests.\(UUID().uuidString)"
             let defaults = try #require(UserDefaults(suiteName: suite))
             defer { defaults.removePersistentDomain(forName: suite) }
             defer { try? FileManager.default.removeItem(at: directory) }
-            let cleanup = LocalActionsCleanup(registry: LocalWorkspaceRegistry(directory: directory), defaults: defaults)
+            let checks = Checks()
+            let cleanup = LocalActionsCleanup(registry: LocalWorkspaceRegistry(directory: directory), defaults: defaults, dependencies: checks.dependencies)
             let old = directory.appendingPathComponent("old")
             let new = directory.appendingPathComponent("new")
             let clone = directory.appendingPathComponent("clone")
             try cleanup.register(pullRequest: request(), workspace: workspace(root: old, clone: clone))
             try cleanup.register(pullRequest: request(), workspace: workspace(root: new, clone: clone))
             let now = Date(timeIntervalSince1970: 200_000)
-            cleanup.updateTrackedPullRequests([], now: now)
+            await cleanup.refresh(now: now)
             cleanup.setEnabled(true)
-            let reloaded = LocalActionsCleanup(registry: LocalWorkspaceRegistry(directory: directory), defaults: defaults)
+            let reloaded = LocalActionsCleanup(registry: LocalWorkspaceRegistry(directory: directory), defaults: defaults, dependencies: checks.dependencies)
             let entries = try read(reloaded).workspaces
             #expect(reloaded.enabled)
-            #expect(Set(entries.map(\.workspace)) == Set([old, new].map { $0.resolvingSymlinksInPath().appendingPathComponent("github.com/owner/repo/untitled--pr-7").path }))
-            #expect(entries.allSatisfy { $0.eligibleSince == now.timeIntervalSince1970 })
+            #expect(Set(entries.map(\.workspace)) == Set([old, new].map { $0.appendingPathComponent("github.com/owner/repo/untitled--pr-7").path }))
+            #expect(try clocks(directory).values.allSatisfy { $0["eligibleSince"] as? Double == now.timeIntervalSince1970 })
         }
 
         @Test func existingCheckoutsAreNeverRegisteredOrAllowedToReplaceManagedEntries() throws {
-            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            let directory = try temporaryDirectory()
             let suite = "LocalActionsCleanupRegistryTests.\(UUID().uuidString)"
             let defaults = try #require(UserDefaults(suiteName: suite))
             defer { defaults.removePersistentDomain(forName: suite) }
             defer { try? FileManager.default.removeItem(at: directory) }
-            let cleanup = LocalActionsCleanup(registry: LocalWorkspaceRegistry(directory: directory), defaults: defaults)
+            let cleanup = LocalActionsCleanup(registry: LocalWorkspaceRegistry(directory: directory), defaults: defaults, dependencies: Checks().dependencies)
             let managed = try workspace(
                 root: directory.appendingPathComponent("worktrees"),
                 clone: directory.appendingPathComponent("clone")
@@ -89,7 +129,6 @@
             #expect(cleanup.registry.workspaces == entries)
             #expect(try read(cleanup).workspaces == entries)
             #expect(entries.count == 1)
-            #expect(entries.first?.eligibleSince == nil)
         }
     }
 #endif
