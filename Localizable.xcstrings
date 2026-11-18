@@ -205,12 +205,52 @@
         }
       }
     },
+    "A Git operation owns repository metadata." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine Git-Operation sperrt Repository-Metadaten."
+          }
+        }
+      }
+    },
     "A Git operation owns shared repository metadata." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Eine Git-Operation hält die gemeinsamen Repository-Metadaten gesperrt."
+          }
+        }
+      }
+    },
+    "A linked Jira issue could not be checked. Automatic cleanup is blocked." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein verknüpfter Jira-Vorgang konnte nicht geprüft werden. Die automatische Bereinigung ist gesperrt."
+          }
+        }
+      }
+    },
+    "A linked pull request could not be checked. Automatic cleanup is blocked." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein verknüpfter Pull Request konnte nicht geprüft werden. Die automatische Bereinigung ist gesperrt."
+          }
+        }
+      }
+    },
+    "A linked pull request or Jira issue is still active." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein verknüpfter Pull Request oder Jira-Vorgang ist noch aktiv."
           }
         }
       }
@@ -313,12 +353,32 @@
         }
       }
     },
+    "ALL files in this workspace, including ignored files and uncommitted edits, will be permanently deleted:\n\n%@\n\nProcesses may still be running and using this checkout. Save and close editor buffers first; unsaved buffers cannot be detected. The Git branch is retained. Git locks, unsafe metadata, and active PReek handoffs still block removal." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ALLE Dateien in diesem Worktree werden dauerhaft gelöscht, einschließlich ignorierter Dateien und nicht committeter Änderungen:\n\n%@\n\nProzesse können weiterhin laufen und diesen Checkout verwenden. Speichere und schließe zuerst Editor-Puffer; ungespeicherte Puffer können nicht erkannt werden. Der Git-Branch bleibt erhalten. Git-Sperren, unsichere Metadaten und aktive PReek-Übergaben verhindern weiterhin das Entfernen."
+          }
+        }
+      }
+    },
+    "ALL files in this workspace, including ignored files and uncommitted edits, will be permanently deleted:\n\n%@\n\nThe Git branch is retained. Save and close editor buffers first; unsaved buffers cannot be detected. Processes using this checkout, Git locks, unsafe metadata, or an active workspace still block removal." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ALLE Dateien in diesem Worktree werden dauerhaft gelöscht, einschließlich ignorierter Dateien und nicht committeter Änderungen:\n\n%@\n\nDer Git-Branch bleibt erhalten. Speichere und schließe zuerst Editor-Puffer; ungespeicherte Puffer können nicht erkannt werden. Prozesse, die diesen Checkout verwenden, Git-Sperren, unsichere Metadaten oder ein aktiver Worktree verhindern weiterhin das Entfernen."
+          }
+        }
+      }
+    },
     "An existing folder occupies the PR workspace. Nothing was overwritten." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ein vorhandener Ordner belegt den PR-Arbeitsbereich. Es wurde nichts überschrieben."
+            "value" : "Ein vorhandener Ordner belegt den PR-Worktree. Es wurde nichts überschrieben."
           }
         }
       }
@@ -328,7 +388,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ein nicht verwalteter Ordner belegt den PR-Arbeitsbereich. Es wurde nichts überschrieben."
+            "value" : "Ein nicht verwalteter Ordner belegt den PR-Worktree. Es wurde nichts überschrieben."
           }
         }
       }
@@ -472,6 +532,26 @@
         }
       }
     },
+    "Checking workspaces…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Worktrees werden geprüft…"
+          }
+        }
+      }
+    },
+    "Checks registered workspaces at startup, after wake, and periodically while PReek is running, independently of PR notifications and Jira filters. Automatic cleanup requires every linked pull request to be closed or merged and every linked Jira issue to be in the Done category for 24 hours. Tracked changes, non-ignored untracked files, active processes, unsafe Git state, and unavailable status checks prevent automatic cleanup. Ignored files, including node_modules, are discarded during cleanup. Missing notifications or filtered-out issues never make a workspace eligible. Existing checkouts are never automatically removed. Missing worktrees are hidden from this list; saved associations and branches are retained. Hover over process blockers to see owning applications, process names, PIDs, and working directories." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prüft registrierte Worktrees beim Start, nach dem Aufwachen und regelmäßig während PReek läuft, unabhängig von PR-Benachrichtigungen und Jira-Filtern. Alle verknüpften Pull Requests müssen geschlossen oder gemergt und alle verknüpften Jira-Vorgänge seit 24 Stunden in der Kategorie „Erledigt“ sein. Änderungen an versionierten Dateien, nicht ignorierte unversionierte Dateien, aktive Prozesse, unsicherer Git-Zustand und nicht verfügbare Statusprüfungen verhindern die automatische Bereinigung. Ignorierte Dateien einschließlich node_modules werden bei der Bereinigung gelöscht. Fehlende Benachrichtigungen oder ausgefilterte Vorgänge geben einen Worktree niemals zur Bereinigung frei. Bestehende Checkouts werden niemals automatisch entfernt. Fehlende Worktrees werden in dieser Liste ausgeblendet; gespeicherte Zuordnungen und Branches bleiben erhalten. Beim Verweilen mit dem Mauszeiger auf einer Prozessblockierung werden zugehörige Anwendungen, Prozessnamen, PIDs und Arbeitsverzeichnisse angezeigt."
+          }
+        }
+      }
+    },
     "Choose a clone with an HTTPS or SSH origin remote." : {
       "localizations" : {
         "de" : {
@@ -497,7 +577,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Verknüpften Arbeitsbereich auswählen"
+            "value" : "Verknüpften Worktree auswählen"
           }
         }
       }
@@ -563,6 +643,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wähle das Stammverzeichnis eines vorhandenen lokalen Git-Klons."
+          }
+        }
+      }
+    },
+    "Choose the local clones used for repository actions." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle die lokalen Klone für Repository-Aktionen."
           }
         }
       }
@@ -649,14 +739,14 @@
         }
       }
     },
-    "Configure local worktrees, editors, and saved agent actions." : {
+    "Configure editors and saved agent actions." : {
       "comment" : "A description of the local actions section in the settings.",
       "isCommentAutoGenerated" : true,
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Konfiguriere lokale Worktrees, Editoren und gespeicherte Agent-Aktionen."
+            "value" : "Konfiguriere Editoren und gespeicherte Agent-Aktionen."
           }
         }
       }
@@ -666,7 +756,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Konfiguriere den lokalen Standardbranch so, dass er einen Branch auf einem Fetch-Remote verfolgt, bevor du einen Jira-Arbeitsbereich erstellst."
+            "value" : "Konfiguriere den lokalen Standardbranch so, dass er einen Branch auf einem Fetch-Remote verfolgt, bevor du einen Jira-Worktree erstellst."
           }
         }
       }
@@ -853,6 +943,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Der Ghostty-Befehl konnte nicht vorbereitet werden."
+          }
+        }
+      }
+    },
+    "Could not verify whether a process is using this workspace." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es konnte nicht geprüft werden, ob ein Prozess diesen Worktree verwendet."
           }
         }
       }
@@ -1195,6 +1295,36 @@
         }
       }
     },
+    "Force remove workspace" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Worktree zwangsweise entfernen"
+          }
+        }
+      }
+    },
+    "Force remove workspace?" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entfernen des Worktrees erzwingen?"
+          }
+        }
+      }
+    },
+    "Force remove…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entfernen erzwingen…"
+          }
+        }
+      }
+    },
     "Force update is only available for PReek-managed worktrees. Your existing checkout was not changed." : {
       "localizations" : {
         "de" : {
@@ -1254,7 +1384,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Git konnte den Jira-Arbeitsbereich nicht vorbereiten. Prüfe Klon, Remote-Zugriff und lokalen Git-Zustand. Es wurde nichts zurückgesetzt."
+            "value" : "Git konnte den Jira-Worktree nicht vorbereiten. Prüfe Klon, Remote-Zugriff und lokalen Git-Zustand. Es wurde nichts zurückgesetzt."
           }
         }
       }
@@ -1265,6 +1395,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Git hat den angeforderten PR-Basis-Commit %@ nicht zurückgegeben. Es wurde nichts aktualisiert."
+          }
+        }
+      }
+    },
+    "Git metadata could not be checked safely." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Git-Metadaten konnten nicht sicher geprüft werden."
           }
         }
       }
@@ -1359,6 +1499,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "GitHub hat eine unerwartete API- oder Seitennavigations-URL zurückgegeben."
+          }
+        }
+      }
+    },
+    "GitHub returned an unknown pull request state." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub hat einen unbekannten Pull-Request-Status zurückgegeben."
           }
         }
       }
@@ -1536,6 +1686,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Jira-Verbindung"
+          }
+        }
+      }
+    },
+    "Jira is disabled. Workspace completion is unknown." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jira ist deaktiviert. Der Abschlussstatus des Worktrees ist unbekannt."
           }
         }
       }
@@ -1745,6 +1905,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Von Max Heidinger"
+          }
+        }
+      }
+    },
+    "Manage local workspaces and automatic cleanup." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verwalte lokale Worktrees und die automatische Bereinigung."
           }
         }
       }
@@ -2009,6 +2179,16 @@
         }
       }
     },
+    "No managed workspaces to display." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine verwalteten Worktrees vorhanden."
+          }
+        }
+      }
+    },
     "No pull requests match your filters." : {
       "localizations" : {
         "de" : {
@@ -2086,7 +2266,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wird nur für einen neuen Arbeitsbereich verwendet. Vorhandene Ticket-Arbeit behält ihren Branch."
+            "value" : "Wird nur für einen neuen Worktree verwendet. Vorhandene Ticket-Arbeit behält ihren Branch."
           }
         }
       }
@@ -2183,6 +2363,16 @@
         }
       }
     },
+    "Opening editor…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Editor wird geöffnet…"
+          }
+        }
+      }
+    },
     "Optional Jira Data Center connection. GitHub is still required. Use an HTTPS server URL, including its context path, and a personal access token." : {
       "localizations" : {
         "de" : {
@@ -2253,6 +2443,16 @@
         }
       }
     },
+    "Permanently remove workspace?" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Worktree dauerhaft entfernen?"
+          }
+        }
+      }
+    },
     "Personal access token" : {
       "localizations" : {
         "de" : {
@@ -2310,7 +2510,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Arbeitsbereich wird vorbereitet…"
+            "value" : "Worktree wird vorbereitet…"
           }
         }
       }
@@ -2421,12 +2621,32 @@
         }
       }
     },
+    "Ready for automatic cleanup." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Für die automatische Bereinigung bereit."
+          }
+        }
+      }
+    },
     "Refresh" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aktualisieren"
+          }
+        }
+      }
+    },
+    "Refresh workspaces" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Worktrees aktualisieren"
           }
         }
       }
@@ -2451,14 +2671,42 @@
         }
       }
     },
-    "Removes unchanged managed worktrees after a PR has been closed, merged, or untracked for 24 hours. Existing checkouts are never automatically cleaned up. Checks after successful refreshes while PReek is running, including after enabling cleanup. Open editors and agents do not prevent cleanup; unsaved buffers are not protected." : {
-      "comment" : "A description of the automatic cleanup feature.",
-      "isCommentAutoGenerated" : true,
+    "Remove workspace" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Entfernt unveränderte verwaltete Worktrees, wenn der PR seit mindestens 24 Stunden geschlossen, gemergt oder nicht mehr erfasst ist. Bestehende Checkouts werden nie automatisch aufgeräumt. Die Prüfung erfolgt nach erfolgreichen Aktualisierungen, solange PReek läuft, auch nach dem Aktivieren des automatischen Aufräumens. Geöffnete Editoren und Agenten verhindern das Aufräumen nicht. Nicht gespeicherte Editorinhalte sind nicht geschützt."
+            "value" : "Worktree entfernen"
+          }
+        }
+      }
+    },
+    "Remove…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entfernen…"
+          }
+        }
+      }
+    },
+    "Removed eligible workspace %@; its branch was retained." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Freigegebenen Worktree %@ entfernt; sein Branch wurde beibehalten."
+          }
+        }
+      }
+    },
+    "Removing workspace…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Worktree wird entfernt…"
           }
         }
       }
@@ -2509,6 +2757,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Repository"
+          }
+        }
+      }
+    },
+    "Repository mappings" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Repository-Zuordnungen"
           }
         }
       }
@@ -2580,7 +2838,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Arbeitsbereich fortsetzen"
+            "value" : "Worktree fortsetzen"
           }
         }
       }
@@ -2815,6 +3073,26 @@
         }
       }
     },
+    "Size unavailable" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Größe nicht verfügbar"
+          }
+        }
+      }
+    },
+    "Skipped %@: %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ übersprungen: %@"
+          }
+        }
+      }
+    },
     "Start Agent" : {
       "localizations" : {
         "de" : {
@@ -3044,7 +3322,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Der vorhandene PR-Arbeitsbereich hat keinen gespeicherten Namen. Es wurde nichts geändert."
+            "value" : "Der vorhandene PR-Worktree hat keinen gespeicherten Namen. Es wurde nichts geändert."
           }
         }
       }
@@ -3134,7 +3412,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die Branch-Konfiguration des Jira-Arbeitsbereichs ist nicht verfügbar. Es wurde nichts geändert."
+            "value" : "Die Branch-Konfiguration des Jira-Worktrees ist nicht verfügbar. Es wurde nichts geändert."
           }
         }
       }
@@ -3144,7 +3422,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Das übergeordnete Verzeichnis des Jira-Arbeitsbereichs ist unsicher."
+            "value" : "Das übergeordnete Verzeichnis des Jira-Worktrees ist unsicher."
           }
         }
       }
@@ -3154,7 +3432,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Der Pfad des Jira-Arbeitsbereichs ist bereits belegt oder unsicher. Es wurde nichts geändert."
+            "value" : "Der Pfad des Jira-Worktrees ist bereits belegt oder unsicher. Es wurde nichts geändert."
           }
         }
       }
@@ -3164,7 +3442,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Das Jira-Arbeitsbereichsregister liegt in einem unsicheren Verzeichnis."
+            "value" : "Das Jira-Worktree-Register liegt in einem unsicheren Verzeichnis."
           }
         }
       }
@@ -3174,7 +3452,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Das Jira-Arbeitsbereichsregister ist unsicher."
+            "value" : "Das Jira-Worktree-Register ist unsicher."
           }
         }
       }
@@ -3184,7 +3462,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Das Stammverzeichnis des Jira-Arbeitsbereichs ist unsicher."
+            "value" : "Das Stammverzeichnis des Jira-Worktrees ist unsicher."
           }
         }
       }
@@ -3194,7 +3472,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Der Zustand des Jira-Arbeitsbereichs ist unsicher."
+            "value" : "Der Zustand des Jira-Worktrees ist unsicher."
           }
         }
       }
@@ -3224,7 +3502,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Der zugeordnete Klon darf nicht innerhalb seines PR-Arbeitsbereichs liegen."
+            "value" : "Der zugeordnete Klon darf nicht innerhalb seines PR-Worktrees liegen."
           }
         }
       }
@@ -3246,7 +3524,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Das Journal der ausstehenden Vorbereitung passt nicht zu diesem PR-Arbeitsbereich."
+            "value" : "Das Journal der ausstehenden Vorbereitung passt nicht zu diesem PR-Worktree."
           }
         }
       }
@@ -3266,7 +3544,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Der Branch oder die Basisreferenz des ausstehenden Arbeitsbereichs hat sich geändert. Es wurde nichts überschrieben."
+            "value" : "Der Branch oder die Basisreferenz des ausstehenden Worktrees hat sich geändert. Es wurde nichts überschrieben."
           }
         }
       }
@@ -3276,7 +3554,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Das übergeordnete Verzeichnis des ausstehenden Arbeitsbereichs wird umgeleitet oder gehört nicht diesem Benutzerkonto."
+            "value" : "Das übergeordnete Verzeichnis des ausstehenden Worktrees wird umgeleitet oder gehört nicht diesem Benutzerkonto."
           }
         }
       }
@@ -3346,7 +3624,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Der PR-Branch ist außerhalb eines PReek-eigenen Arbeitsbereichs ausgecheckt. Es wurde nichts geändert."
+            "value" : "Der PR-Branch ist außerhalb eines PReek-eigenen Worktrees ausgecheckt. Es wurde nichts geändert."
           }
         }
       }
@@ -3366,7 +3644,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die PR-Identität passt nicht zum Arbeitsbereichspfad."
+            "value" : "Die PR-Identität passt nicht zum Worktree-Pfad."
           }
         }
       }
@@ -3376,7 +3654,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die PR-Identität, der Status oder der Klon passt nicht zum Arbeitsbereich."
+            "value" : "Die PR-Identität, der Status oder der Klon passt nicht zum Worktree."
           }
         }
       }
@@ -3386,7 +3664,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die PR-Metadaten oder das Stammverzeichnis des Arbeitsbereichs sind ungültig."
+            "value" : "Die PR-Metadaten oder das Stammverzeichnis des Worktrees sind ungültig."
           }
         }
       }
@@ -3406,7 +3684,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Der PR-Arbeitsbereich befindet sich im Detached-HEAD-Zustand oder auf einem anderen Branch. Erzwinge eine Aktualisierung, um ihn durch den PR-Checkout zu ersetzen."
+            "value" : "Der PR-Worktree befindet sich im Detached-HEAD-Zustand oder auf einem anderen Branch. Erzwinge eine Aktualisierung, um ihn durch den PR-Checkout zu ersetzen."
           }
         }
       }
@@ -3416,7 +3694,17 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Der PR-Arbeitsbereich wurde nicht aktualisiert: %@ Der vorhandene Checkout wird unverändert geöffnet."
+            "value" : "Der PR-Worktree wurde nicht aktualisiert: %@ Der vorhandene Checkout wird unverändert geöffnet."
+          }
+        }
+      }
+    },
+    "The preparation marker changed during inspection." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Vorbereitungsmarkierung wurde während der Prüfung geändert."
           }
         }
       }
@@ -3452,6 +3740,7 @@
       }
     },
     "The pull request no longer explicitly links this Jira ticket and branch. Nothing was changed." : {
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -3483,6 +3772,16 @@
         }
       }
     },
+    "The registered Jira association is invalid." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die registrierte Jira-Verknüpfung ist ungültig."
+          }
+        }
+      }
+    },
     "The registered PR identity is invalid." : {
       "localizations" : {
         "de" : {
@@ -3499,6 +3798,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Die Standardrevision des Remotes ist ungültig."
+          }
+        }
+      }
+    },
+    "The removed Jira workspace identity is unsafe. Nothing was changed." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Identität des entfernten Jira-Worktrees ist unsicher. Es wurde nichts verändert."
+          }
+        }
+      }
+    },
+    "The removed Jira workspace layout is unsafe. Nothing was changed." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Verzeichnisstruktur des entfernten Jira-Worktrees ist unsicher. Es wurde nichts verändert."
+          }
+        }
+      }
+    },
+    "The removed Jira workspace was not app-managed. Nothing was changed." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der entfernte Jira-Worktree wurde nicht von der App verwaltet. Es wurde nichts verändert."
           }
         }
       }
@@ -3533,6 +3862,26 @@
         }
       }
     },
+    "The retained Jira branch belongs to another checkout. Nothing was changed." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der beibehaltene Jira-Branch gehört zu einem anderen Checkout. Es wurde nichts verändert."
+          }
+        }
+      }
+    },
+    "The retained Jira branch is unavailable. Nothing was changed." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der beibehaltene Jira-Branch ist nicht verfügbar. Es wurde nichts verändert."
+          }
+        }
+      }
+    },
     "The retained PR branch could not be inspected." : {
       "localizations" : {
         "de" : {
@@ -3543,12 +3892,32 @@
         }
       }
     },
+    "The saved Jira workspace changed before cleanup. Nothing was changed." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der gespeicherte Jira-Worktree hat sich vor der Bereinigung geändert. Es wurde nichts verändert."
+          }
+        }
+      }
+    },
     "The saved Jira workspace identity or branch changed. Nothing was changed." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die gespeicherte Identität oder der Branch des Jira-Arbeitsbereichs hat sich geändert. Es wurde nichts geändert."
+            "value" : "Die gespeicherte Identität oder der Branch des Jira-Worktrees hat sich geändert. Es wurde nichts geändert."
+          }
+        }
+      }
+    },
+    "The saved Jira workspace identity or ownership changed." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die gespeicherte Identität oder Zuständigkeit des Jira-Worktrees wurde geändert."
           }
         }
       }
@@ -3558,7 +3927,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Der gespeicherte PR-Arbeitsbereich fehlt. Es wurde nichts neu erstellt."
+            "value" : "Der gespeicherte PR-Worktree fehlt. Es wurde nichts neu erstellt."
           }
         }
       }
@@ -3568,7 +3937,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Der gespeicherte PR-Arbeitsbereich fehlt. Stelle ihn wieder her oder entferne bewusst seinen PReek-Status, bevor du ihn neu erstellst."
+            "value" : "Der gespeicherte PR-Worktree fehlt. Stelle ihn wieder her oder entferne bewusst seinen PReek-Status, bevor du ihn neu erstellst."
           }
         }
       }
@@ -3578,7 +3947,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Der gespeicherte Arbeitsbereich gehört zu einem anderen Klon oder ist kein registrierter Worktree."
+            "value" : "Der gespeicherte Worktree gehört zu einem anderen Klon oder ist kein registrierter Worktree."
           }
         }
       }
@@ -3588,7 +3957,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Der gespeicherte Arbeitsbereichsname hat sich während der Vorbereitung geändert. Es wurde nichts geändert."
+            "value" : "Der gespeicherte Worktree-Name hat sich während der Vorbereitung geändert. Es wurde nichts geändert."
           }
         }
       }
@@ -3598,7 +3967,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Der gespeicherte Arbeitsbereichsname passt nicht zu diesem PR."
+            "value" : "Der gespeicherte Worktree-Name passt nicht zu diesem PR."
           }
         }
       }
@@ -3608,7 +3977,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Der gespeicherte Arbeitsbereichsname ist unsicher."
+            "value" : "Der gespeicherte Worktree-Name ist unsicher."
           }
         }
       }
@@ -3618,7 +3987,27 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Der ausgewählte Arbeitsbereich passt nicht zu diesem Jira-Ticket."
+            "value" : "Der ausgewählte Worktree passt nicht zu diesem Jira-Ticket."
+          }
+        }
+      }
+    },
+    "The session contains unknown or unsafe files." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Sitzung enthält unbekannte oder unsichere Dateien."
+          }
+        }
+      }
+    },
+    "The session directory contains unknown data." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Sitzungsverzeichnis enthält unbekannte Daten."
           }
         }
       }
@@ -3633,12 +4022,72 @@
         }
       }
     },
+    "The state directory contains unknown files." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Zustandsverzeichnis enthält unbekannte Dateien."
+          }
+        }
+      }
+    },
     "The workspace changed during its update. Preparation was not marked complete." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Der Arbeitsbereich hat sich während der Aktualisierung geändert. Die Vorbereitung wurde nicht als abgeschlossen markiert."
+            "value" : "Der Worktree hat sich während der Aktualisierung geändert. Die Vorbereitung wurde nicht als abgeschlossen markiert."
+          }
+        }
+      }
+    },
+    "The workspace changed or was used during inspection." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Worktree wurde während der Prüfung geändert oder verwendet."
+          }
+        }
+      }
+    },
+    "The workspace cleanup state is unsafe." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Bereinigungszustand des Worktrees ist unsicher."
+          }
+        }
+      }
+    },
+    "The workspace contains local commits or a changed preparation baseline." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Worktree enthält lokale Commits oder eine geänderte Vorbereitungsbasis."
+          }
+        }
+      }
+    },
+    "The workspace has a different branch or checkout." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Worktree hat einen anderen Branch oder Checkout."
+          }
+        }
+      }
+    },
+    "The workspace has conflicting managed identities." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Worktree hat widersprüchliche verwaltete Identitäten."
           }
         }
       }
@@ -3648,7 +4097,37 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Der Arbeitsbereich hat ungültige lokale Commit-Referenzen."
+            "value" : "Der Worktree hat ungültige lokale Commit-Referenzen."
+          }
+        }
+      }
+    },
+    "The workspace is in use by a local action or process." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Worktree wird von einer lokalen Aktion oder einem Prozess verwendet."
+          }
+        }
+      }
+    },
+    "The workspace is no longer eligible for automatic cleanup." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Worktree ist nicht mehr für die automatische Bereinigung freigegeben."
+          }
+        }
+      }
+    },
+    "The workspace is no longer registered." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Worktree ist nicht mehr registriert."
           }
         }
       }
@@ -3658,7 +4137,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die Arbeitsbereichs-Operationssperre ist keine reguläre Datei dieses Benutzerkontos: %@"
+            "value" : "Die Worktree-Operationssperre ist keine reguläre Datei dieses Benutzerkontos: %@"
           }
         }
       }
@@ -3668,7 +4147,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Der Besitzer des Arbeitsbereichs oder der PR-Branch hat sich während des Abrufs geändert. Es wurde nichts zurückgesetzt."
+            "value" : "Der Besitzer des Worktrees oder der PR-Branch hat sich während des Abrufs geändert. Es wurde nichts zurückgesetzt."
           }
         }
       }
@@ -3678,7 +4157,27 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Das übergeordnete Verzeichnis des Arbeitsbereichs wird durch einen symbolischen Link umgeleitet."
+            "value" : "Das übergeordnete Verzeichnis des Worktrees wird durch einen symbolischen Link umgeleitet."
+          }
+        }
+      }
+    },
+    "The workspace registration changed during inspection." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Worktree-Registrierung wurde während der Prüfung geändert."
+          }
+        }
+      }
+    },
+    "The workspace registry directory is unsafe." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Verzeichnis der Worktree-Registrierung ist unsicher."
           }
         }
       }
@@ -3688,7 +4187,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Das Arbeitsbereichsverzeichnis ist keine reguläre Datei im Besitz des aktuellen Benutzers."
+            "value" : "Das Worktree-Verzeichnis ist keine reguläre Datei im Besitz des aktuellen Benutzers."
           }
         }
       }
@@ -3698,7 +4197,17 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Das Stammverzeichnis des Arbeitsbereichs muss ein absoluter Pfad sein."
+            "value" : "Das Stammverzeichnis des Worktrees muss ein absoluter Pfad sein."
+          }
+        }
+      }
+    },
+    "The workspace state contains unsafe files." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Worktree-Zustand enthält unsichere Dateien."
           }
         }
       }
@@ -3708,7 +4217,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Der Arbeitsbereichsstatus wird umgeleitet oder gehört nicht diesem Benutzerkonto."
+            "value" : "Der Worktree-Status wird umgeleitet oder gehört nicht diesem Benutzerkonto."
           }
         }
       }
@@ -3753,6 +4262,16 @@
         }
       }
     },
+    "This is not an app-managed Jira workspace. Nothing was removed." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dies ist kein von der App verwalteter Jira-Worktree. Es wurde nichts entfernt."
+          }
+        }
+      }
+    },
     "This PR does not belong to the configured GitHub account's host." : {
       "localizations" : {
         "de" : {
@@ -3768,7 +4287,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dieser PR-Arbeitsbereich wird gerade vorbereitet oder bereinigt. Versuche es nach Abschluss erneut."
+            "value" : "Dieser PR-Worktree wird gerade vorbereitet oder bereinigt. Versuche es nach Abschluss erneut."
           }
         }
       }
@@ -3778,7 +4297,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dieser Arbeitsbereich gehört zu Jira. Zur gemeinsamen Nutzung sind ein ausdrücklicher Jira-Link sowie ein passendes Repository und ein passender Branch erforderlich. Es wurde nichts geändert."
+            "value" : "Dieser Worktree gehört zu Jira. Zur gemeinsamen Nutzung sind ein ausdrücklicher Jira-Link sowie ein passendes Repository und ein passender Branch erforderlich. Es wurde nichts geändert."
           }
         }
       }
@@ -3971,6 +4490,16 @@
         }
       }
     },
+    "Waiting for the 24-hour cleanup grace period." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die 24-stündige Schonfrist vor der Bereinigung läuft noch."
+          }
+        }
+      }
+    },
     "welcome.subtitle" : {
       "localizations" : {
         "de" : {
@@ -4023,6 +4552,26 @@
         }
       }
     },
+    "Workspace cleanup is already running." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Worktree-Bereinigung läuft bereits."
+          }
+        }
+      }
+    },
+    "Workspace management" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Worktree-Verwaltung"
+          }
+        }
+      }
+    },
     "Workspace root" : {
       "comment" : "A label for the shared local actions workspace root.",
       "isCommentAutoGenerated" : true,
@@ -4035,12 +4584,22 @@
         }
       }
     },
+    "Workspace settings" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Worktree-Einstellungen"
+          }
+        }
+      }
+    },
     "Workspace, state, and clone must be owned physical directories." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Arbeitsbereich, Status und Klon müssen eigene physische Verzeichnisse sein."
+            "value" : "Worktree, Status und Klon müssen eigene physische Verzeichnisse sein."
           }
         }
       }

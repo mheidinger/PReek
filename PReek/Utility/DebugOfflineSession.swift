@@ -137,7 +137,43 @@
             )
             #if os(macOS)
                 localActions = LocalActionsController.rendering(defaults: defaults)
-                cleanup = LocalActionsCleanup(registry: LocalWorkspaceRegistry(directory: scratch), defaults: defaults)
+                cleanup = LocalActionsCleanup(
+                    registry: LocalWorkspaceRegistry(directory: scratch), defaults: defaults,
+                    dependencies: .init(
+                        jiraRecords: { preconditionFailure("Live workspace discovery is forbidden offline.") },
+                        withJiraRemoval: { _, _ in preconditionFailure("Workspace removal is forbidden offline.") },
+                        pullRequestCompleted: { _ in preconditionFailure("GitHub lifecycle checks are forbidden offline.") },
+                        jiraCompleted: { _ in preconditionFailure("Jira lifecycle checks are forbidden offline.") },
+                        workspaceProcesses: { _ in preconditionFailure("Live process inspection is forbidden offline.") }
+                    ),
+                    initialSummaries: [
+                        .init(
+                            id: "/render.invalid/workspaces/jira/task-42-0123456789abcdef01234567",
+                            workspace: "/render.invalid/workspaces/jira/task-42-0123456789abcdef01234567",
+                            associations: [URL(string: "https://jira.invalid/browse/TASK-42")!, URL(string: "https://github.invalid/example/preek/pull/42")!],
+                            sizeBytes: 1_250_000_000,
+                            status: "Waiting for the 24-hour cleanup grace period.",
+                            canRemove: true, canForceRemove: true
+                        ),
+                        .init(
+                            id: "/render.invalid/workspaces/github.invalid/example/preek/review--pr-7",
+                            workspace: "/render.invalid/workspaces/github.invalid/example/preek/review--pr-7",
+                            associations: [URL(string: "https://github.invalid/example/preek/pull/7")!],
+                            sizeBytes: 42_000_000,
+                            status: "The workspace is in use by a local action or process.",
+                            canRemove: false, canForceRemove: true,
+                            statusDetails: "Fixture Editor (PID 100) → fixture-helper (PID 123)\n/render.invalid/workspaces/github.invalid/example/preek/review--pr-7"
+                        ),
+                        .init(
+                            id: "/render.invalid/workspaces/jira/task-99-abcdef0123456789abcdef01",
+                            workspace: "/render.invalid/workspaces/jira/task-99-abcdef0123456789abcdef01",
+                            associations: [URL(string: "https://jira.invalid/browse/TASK-99")!],
+                            sizeBytes: 512_000,
+                            status: "A linked Jira issue could not be checked. Automatic cleanup is blocked.",
+                            canRemove: true
+                        ),
+                    ]
+                )
             #endif
         }
 

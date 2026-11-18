@@ -7,7 +7,12 @@
         case jira
         case pullRequests = "pull-requests"
         case localActions = "local-actions"
+        case repositoryMappings = "repository-mappings"
+        case workspaceManagement = "workspace-management"
         case about
+
+        static let mainSections: [Self] = [.general, .github, .jira, .pullRequests, .localActions, .about]
+        static let localActionSubsections: [Self] = [.repositoryMappings, .workspaceManagement]
 
         var id: Self {
             self
@@ -20,6 +25,8 @@
             case .jira: "Jira"
             case .pullRequests: "Pull Requests"
             case .localActions: "Local Actions"
+            case .repositoryMappings: "Repository mappings"
+            case .workspaceManagement: "Workspace management"
             case .about: "About"
             }
         }
@@ -31,6 +38,8 @@
             case .jira: "ticket"
             case .pullRequests: "arrow.triangle.pull"
             case .localActions: "terminal"
+            case .repositoryMappings: "folder"
+            case .workspaceManagement: "externaldrive"
             case .about: "info.circle"
             }
         }
@@ -41,7 +50,9 @@
             case .github: "Connect your GitHub account and share your configuration with another device."
             case .jira: "Optionally connect one Jira Data Center account to work on your assigned tickets."
             case .pullRequests: "Manage notification history, retention, and excluded contributors."
-            case .localActions: "Configure local worktrees, editors, and saved agent actions."
+            case .localActions: "Configure editors and saved agent actions."
+            case .repositoryMappings: "Choose the local clones used for repository actions."
+            case .workspaceManagement: "Manage local workspaces and automatic cleanup."
             case .about: "App information and support."
             }
         }

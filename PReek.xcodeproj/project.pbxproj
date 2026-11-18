@@ -106,6 +106,7 @@
 				Services/LocalCommand.swift,
 				Services/LocalEditor.swift,
 				Services/LocalPullRequestAPI.swift,
+				Services/LocalWorkspaceActivity.swift,
 				Services/LocalWorkspaceLock.swift,
 				Services/LocalWorkspaceRegistry.swift,
 				Services/LocalWorkspaceSafety.swift,

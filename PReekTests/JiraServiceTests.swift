@@ -171,6 +171,100 @@ struct JiraServiceTests {
         #expect(fixture.requests.isEmpty)
     }
 
+    @Test(arguments: ["done", "new", "indeterminate"])
+    func completionUsesOnlyDirectStatusCategory(_ category: String) async throws {
+        let fixture = JiraHTTPFixture { request in
+            #expect(request.url?.path == "/jira/rest/api/2/issue/PROJ-1")
+            let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems
+            #expect(query == [URLQueryItem(name: "fields", value: "status,resolution,resolutiondate")])
+            return .json("""
+            {"key":"PROJ-1","fields":{"status":{"name":"Done","statusCategory":{"key":"\(category)"}},"resolution":{"name":"Fixed"},"resolutiondate":"2026-01-01"}}
+            """)
+        }
+        defer { fixture.close() }
+        var configuration = fixture.configuration
+        configuration.jql = ""
+        let service = JiraService(configuration: configuration, session: fixture.session)
+        let url = try #require(URL(string: configuration.serverURL + "/browse/PROJ-1"))
+        #expect(try await service.isCompleted(issueURL: url) == (category == "done"))
+        #expect(fixture.requests.count == 1)
+    }
+
+    @Test(arguments: [
+        #"{"key":"PROJ-1","fields":{"status":{"name":"Done"},"resolution":{"name":"Fixed"}}}"#,
+        #"{"key":"PROJ-1","fields":{"status":{"statusCategory":{"key":"Done"}}}}"#,
+        #"{"key":"PROJ-1","fields":{"status":{"statusCategory":{"key":"unknown"}}}}"#,
+        #"{"key":"PROJ-2","fields":{"status":{"statusCategory":{"key":"done"}}}}"#,
+        #"{"key":"PROJ-1","fields":{"status":{"statusCategory":null}}}"#,
+    ])
+    func completionTreatsMissingUnknownAndMismatchedStatusAsUnavailable(_ body: String) async throws {
+        let fixture = JiraHTTPFixture { _ in .json(body) }
+        defer { fixture.close() }
+        let url = try #require(URL(string: fixture.configuration.serverURL + "/browse/PROJ-1"))
+        await #expect(throws: JiraService.ServiceError.invalidResponse) {
+            try await fixture.service.isCompleted(issueURL: url)
+        }
+    }
+
+    @Test(arguments: [401, 403, 404, 429, 500])
+    func completionDoesNotInterpretUnavailableIssuesAsOpenOrDone(_ status: Int) async throws {
+        let fixture = JiraHTTPFixture { _ in .init(status: status, body: "unavailable", headers: [:]) }
+        defer { fixture.close() }
+        let url = try #require(URL(string: fixture.configuration.serverURL + "/browse/PROJ-1"))
+        await #expect(throws: JiraService.ServiceError.self) {
+            try await fixture.service.isCompleted(issueURL: url)
+        }
+    }
+
+    @Test(arguments: [
+        "https://other.invalid/jira/browse/PROJ-1",
+        "/other/browse/PROJ-1", "/jira-other/browse/PROJ-1", "/jira/browse/PROJ-1?secret=1",
+        "/jira/browse/PROJ-1#fragment", "/jira/browse/../PROJ-1", "/jira/browse/PROJ%2D1",
+    ])
+    func completionRejectsForeignServerOrContextBeforeSendingCredentials(_ value: String) async throws {
+        let fixture = JiraHTTPFixture { _ in
+            Issue.record("Foreign issue URL must not send a request")
+            return .json("{}")
+        }
+        defer { fixture.close() }
+        let host = try #require(URL(string: fixture.configuration.serverURL)?.host)
+        let url = try #require(URL(string: value.hasPrefix("https:") ? value : "https://\(host)" + value))
+        await #expect(throws: JiraService.ServiceError.invalidConfiguration) {
+            try await fixture.service.isCompleted(issueURL: url)
+        }
+        #expect(fixture.requests.isEmpty)
+    }
+
+    @Test func completionRejectsCredentialBearingAndWrongOriginURLsWithoutNetwork() async throws {
+        let fixture = JiraHTTPFixture { _ in
+            Issue.record("Unsafe issue URL must not send a request")
+            return .json("{}")
+        }
+        defer { fixture.close() }
+        let base = try #require(URLComponents(string: fixture.configuration.serverURL + "/browse/PROJ-1"))
+        var credentials = base
+        credentials.user = "jira-secret"
+        var insecure = base
+        insecure.scheme = "http"
+        var wrongPort = base
+        wrongPort.port = 444
+        for components in [credentials, insecure, wrongPort] {
+            await #expect(throws: JiraService.ServiceError.invalidConfiguration) {
+                try await fixture.service.isCompleted(issueURL: #require(components.url))
+            }
+        }
+        #expect(fixture.requests.isEmpty)
+    }
+
+    @Test func completionPreservesNetworkFailureAsUnavailable() async throws {
+        let fixture = JiraHTTPFixture { _ in throw URLError(.cannotConnectToHost) }
+        defer { fixture.close() }
+        let url = try #require(URL(string: fixture.configuration.serverURL + "/browse/PROJ-1"))
+        await #expect(throws: JiraService.ServiceError.network) {
+            try await fixture.service.isCompleted(issueURL: url)
+        }
+    }
+
     @Test func authFailureDoesNotExposeServerBodyOrCredentials() async throws {
         let fixture = JiraHTTPFixture { _ in
             JiraHTTPFixture.Response(status: 401, body: "jira-secret confidential server error", headers: [:])

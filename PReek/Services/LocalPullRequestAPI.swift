@@ -55,14 +55,52 @@
                 path: "repos/\(repository)/pulls/\(identity.number)"
             )
             let details = try JSONDecoder().decode(Details.self, from: data)
-            guard details.url.host?.lowercased() == url.host?.lowercased(),
-                  details.url.port == url.port,
-                  normalizedPath(details.url) == normalizedPath(url),
-                  details.base.repository?.fullName.lowercased() == repository
+            try validateIdentity(url: details.url, repository: details.base.repository?.fullName, expected: url, identity: identity)
+            return details
+        }
+
+        static func isCompleted(for url: URL) async throws -> Bool {
+            try await isCompleted(for: url) { url, path in
+                let (data, _) = try await GitHubService.localActionRequest(pullRequestURL: url, path: path)
+                return data
+            }
+        }
+
+        /// The injectable transport keeps lifecycle responses testable without account credentials.
+        static func isCompleted(
+            for url: URL, request: (URL, String) async throws -> Data
+        ) async throws -> Bool {
+            struct Completion: Decodable {
+                struct Base: Decodable {
+                    let repo: Details.Ref.Repository?
+                }
+
+                let html_url: URL
+                let base: Base
+                let state: String
+                let merged: Bool
+            }
+            let identity = try LocalWorkspaceService.identity(for: url)
+            let data = try await request(url, "repos/\(identity.owner)/\(identity.repository)/pulls/\(identity.number)")
+            let completion = try JSONDecoder().decode(Completion.self, from: data)
+            try validateIdentity(url: completion.html_url, repository: completion.base.repo?.fullName, expected: url, identity: identity)
+            guard ["open", "closed"].contains(completion.state) else {
+                throw LocalActionError(message: String(localized: "GitHub returned an unknown pull request state."))
+            }
+            return completion.state == "closed" || completion.merged
+        }
+
+        private static func validateIdentity(
+            url: URL, repository: String?, expected: URL, identity: LocalWorkspaceService.Identity
+        ) throws {
+            guard url.scheme == "https", url.user == nil, url.password == nil,
+                  url.host?.lowercased() == expected.host?.lowercased(),
+                  url.port == expected.port,
+                  normalizedPath(url) == normalizedPath(expected),
+                  repository?.lowercased() == "\(identity.owner)/\(identity.repository)"
             else {
                 throw LocalActionError(message: String(localized: "GitHub returned a different repository or pull request. Check the repository mapping."))
             }
-            return details
         }
 
         /// Complete issue discussion is also explicit association evidence, not a key search.

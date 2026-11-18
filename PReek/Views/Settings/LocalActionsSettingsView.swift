@@ -4,36 +4,23 @@
     @MainActor
     struct LocalActionsSettingsView: View {
         @ObservedObject private var localActions: LocalActionsController
-        @ObservedObject private var cleanup: LocalActionsCleanup
-        @Environment(\.externalActionsAllowed) private var externalActionsAllowed
 
-        init(localActions: LocalActionsController, cleanup: LocalActionsCleanup) {
+        init(localActions: LocalActionsController) {
             self.localActions = localActions
-            self.cleanup = cleanup
         }
 
         var body: some View {
-            workspaceSettings
+            editorSettings
             agentSettings
-            repositorySettings
         }
 
-        private var workspaceSettings: some View {
+        private var editorSettings: some View {
             Section("Local actions") {
-                TextField("Workspace root", text: $localActions.workspacePath)
-                    .help("Managed PR worktrees and action state are stored below this folder. Existing checkouts stay in place. An absolute path or ~/ is supported.")
                 editorPicker
                 Text("Installed supported editors are detected automatically and opened directly; no editor CLI installation is needed.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Text("Requires Git and a configured GitHub account. Agent actions also require Ghostty 1.3 or newer and OMP. PReek prefers the mapped checkout when it is verified to be on the PR's head branch; otherwise it prepares a shared PR worktree.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Toggle("Automatically clean up worktrees", isOn: Binding(
-                    get: { cleanup.enabled },
-                    set: { cleanup.setEnabled($0) }
-                ))
-                Text("Removes unchanged managed worktrees after a PR has been closed, merged, or untracked for 24 hours. Existing checkouts are never automatically cleaned up. Checks after successful refreshes while PReek is running, including after enabling cleanup. Open editors and agents do not prevent cleanup; unsaved buffers are not protected.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -97,8 +84,14 @@
                     .foregroundStyle(.secondary)
             }
         }
+    }
 
-        private var repositorySettings: some View {
+    @MainActor
+    struct RepositoryMappingsSettingsView: View {
+        @ObservedObject var localActions: LocalActionsController
+        @Environment(\.externalActionsAllowed) private var externalActionsAllowed
+
+        var body: some View {
             Section("Local action repositories") {
                 if localActions.repositoryMappings.isEmpty {
                     Text("Choose an existing local clone the first time you launch an action for each repository. PReek never clones automatically.")

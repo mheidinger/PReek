@@ -122,6 +122,33 @@ struct JiraService {
         }
     }
 
+    /// Lifecycle checks are independent of the configured list query and discussion.
+    func isCompleted(issueURL: URL) async throws -> Bool {
+        let base = try baseURL()
+        guard let supplied = URLComponents(url: issueURL, resolvingAgainstBaseURL: false),
+              let configured = URLComponents(url: base, resolvingAgainstBaseURL: false),
+              supplied.scheme?.lowercased() == "https",
+              supplied.host?.lowercased() == configured.host?.lowercased(),
+              (supplied.port ?? 443) == (configured.port ?? 443),
+              supplied.user == nil, supplied.password == nil,
+              supplied.query == nil, supplied.fragment == nil,
+              Self.validKey(issueURL.lastPathComponent),
+              supplied.percentEncodedPath == URLComponents(
+                  url: base.appendingPathComponent("browse").appendingPathComponent(issueURL.lastPathComponent),
+                  resolvingAgainstBaseURL: false
+              )?.percentEncodedPath
+        else { throw ServiceError.invalidConfiguration }
+        let issue: CompletionIssue = try await get(path: ["issue", issueURL.lastPathComponent], query: [
+            URLQueryItem(name: "fields", value: "status,resolution,resolutiondate"),
+        ])
+        guard issue.key == issueURL.lastPathComponent else { throw ServiceError.invalidResponse }
+        switch issue.fields.status.statusCategory.key {
+        case "done": return true
+        case "new", "indeterminate": return false
+        default: throw ServiceError.invalidResponse
+        }
+    }
+
     private func nextPage(startAt: Int, receivedStart: Int, count: Int, total: Int?) throws -> Int? {
         guard receivedStart == startAt, receivedStart >= 0, total.map({ $0 >= 0 }) ?? true,
               count <= Int.max - startAt
@@ -252,6 +279,23 @@ struct JiraService {
         let key: String?
         let displayName: String?
         let active: Bool?
+    }
+
+    private struct CompletionIssue: Decodable {
+        let key: String
+        let fields: Fields
+
+        struct Fields: Decodable {
+            let status: Status
+        }
+
+        struct Status: Decodable {
+            let statusCategory: Category
+        }
+
+        struct Category: Decodable {
+            let key: String
+        }
     }
 
     private struct IssueDTO: Decodable {
