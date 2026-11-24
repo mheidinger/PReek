@@ -12,14 +12,14 @@
                 .init(jiraRecords: { [] }, withJiraRemoval: { _, _ in
                     Issue.record("PR-only cleanup must not invoke Jira removal.")
                     throw LocalActionError(message: "Unexpected Jira removal")
-                }, pullRequestCompleted: { _ in
+                }, pullRequestState: { _ in
                     if self.unknown {
                         throw LocalActionError(message: "offline")
                     }
-                    return self.completed
-                }, jiraCompleted: { _ in
+                    return (self.completed, nil, nil)
+                }, jiraState: { _ in
                     Issue.record("PR-only cleanup must not check Jira.")
-                    return false
+                    return (false, nil)
                 }, workspaceProcesses: { _ in [] })
             }
         }

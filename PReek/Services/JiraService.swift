@@ -123,7 +123,7 @@ struct JiraService {
     }
 
     /// Lifecycle checks are independent of the configured list query and discussion.
-    func isCompleted(issueURL: URL) async throws -> Bool {
+    func cleanupState(issueURL: URL) async throws -> (completed: Bool, title: String?) {
         let base = try baseURL()
         guard let supplied = URLComponents(url: issueURL, resolvingAgainstBaseURL: false),
               let configured = URLComponents(url: base, resolvingAgainstBaseURL: false),
@@ -139,12 +139,12 @@ struct JiraService {
               )?.percentEncodedPath
         else { throw ServiceError.invalidConfiguration }
         let issue: CompletionIssue = try await get(path: ["issue", issueURL.lastPathComponent], query: [
-            URLQueryItem(name: "fields", value: "status,resolution,resolutiondate"),
+            URLQueryItem(name: "fields", value: "status,resolution,resolutiondate,summary"),
         ])
         guard issue.key == issueURL.lastPathComponent else { throw ServiceError.invalidResponse }
         switch issue.fields.status.statusCategory.key {
-        case "done": return true
-        case "new", "indeterminate": return false
+        case "done": return (true, issue.fields.summary)
+        case "new", "indeterminate": return (false, issue.fields.summary)
         default: throw ServiceError.invalidResponse
         }
     }
@@ -287,6 +287,7 @@ struct JiraService {
 
         struct Fields: Decodable {
             let status: Status
+            let summary: String?
         }
 
         struct Status: Decodable {

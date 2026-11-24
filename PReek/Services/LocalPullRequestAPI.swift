@@ -59,26 +59,32 @@
             return details
         }
 
-        static func isCompleted(for url: URL) async throws -> Bool {
-            try await isCompleted(for: url) { url, path in
+        static func cleanupState(for url: URL) async throws -> (completed: Bool, headSHA: String?, title: String?) {
+            try await cleanupState(for: url) { url, path in
                 let (data, _) = try await GitHubService.localActionRequest(pullRequestURL: url, path: path)
                 return data
             }
         }
 
         /// The injectable transport keeps lifecycle responses testable without account credentials.
-        static func isCompleted(
+        static func cleanupState(
             for url: URL, request: (URL, String) async throws -> Data
-        ) async throws -> Bool {
+        ) async throws -> (completed: Bool, headSHA: String?, title: String?) {
             struct Completion: Decodable {
                 struct Base: Decodable {
                     let repo: Details.Ref.Repository?
                 }
 
+                struct Head: Decodable {
+                    let sha: String?
+                }
+
                 let html_url: URL
                 let base: Base
+                let head: Head?
                 let state: String
                 let merged: Bool
+                let title: String?
             }
             let identity = try LocalWorkspaceService.identity(for: url)
             let data = try await request(url, "repos/\(identity.owner)/\(identity.repository)/pulls/\(identity.number)")
@@ -87,7 +93,7 @@
             guard ["open", "closed"].contains(completion.state) else {
                 throw LocalActionError(message: String(localized: "GitHub returned an unknown pull request state."))
             }
-            return completion.state == "closed" || completion.merged
+            return (completion.state == "closed" || completion.merged, completion.head?.sha, completion.title)
         }
 
         private static func validateIdentity(

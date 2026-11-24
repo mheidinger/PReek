@@ -10,8 +10,8 @@
         struct Dependencies {
             var jiraRecords: () throws -> [JiraWorkspaceCoordinator.Record]
             var withJiraRemoval: (JiraWorkspaceCoordinator.Record, @escaping @MainActor () async throws -> Void) async throws -> Void
-            var pullRequestCompleted: (URL) async throws -> Bool
-            var jiraCompleted: (URL) async throws -> Bool
+            var pullRequestState: (URL) async throws -> (completed: Bool, headSHA: String?, title: String?)
+            var jiraState: (URL) async throws -> (completed: Bool, title: String?)
             var workspaceProcesses: (URL) async throws -> [LocalWorkspaceActivity.ProcessInfo]
         }
 
@@ -19,16 +19,18 @@
             let id: String
             let workspace: String
             let associations: [URL]
+            let associationTitles: [URL: String]
             let sizeBytes: Int64?
             let status: String
             let canRemove: Bool
             let canForceRemove: Bool
             let statusDetails: String?
 
-            init(id: String, workspace: String, associations: [URL], sizeBytes: Int64?, status: String, canRemove: Bool, canForceRemove: Bool = false, statusDetails: String? = nil) {
+            init(id: String, workspace: String, associations: [URL], associationTitles: [URL: String] = [:], sizeBytes: Int64?, status: String, canRemove: Bool, canForceRemove: Bool = false, statusDetails: String? = nil) {
                 self.id = id
                 self.workspace = workspace
                 self.associations = associations
+                self.associationTitles = associationTitles
                 self.sizeBytes = sizeBytes
                 self.status = status
                 self.canRemove = canRemove
@@ -230,12 +232,12 @@
                     do {
                         let operation = try LocalWorkspaceLock(state: Self.managedState(candidate))
                         defer { withExtendedLifetime(operation) {} }
-                        let managed = try await inspect(candidate, automatic: false)
+                        let managed = try await inspect(candidate)
                         size = await Task.detached { Self.directorySize(managed.workspace) }.value
                         canForceRemove = uses[candidate.path] == nil && snapshot == generation
                         try await requireUnused(managed.workspace)
                         canRemove = true
-                        try await checkAutomatic(managed)
+                        try await checkAutomatic(managed, remoteHeads: terminal.remoteHeads)
                         automaticallyRemovable = true
                         if terminal.unknown == nil, !terminal.active, eligible(clock, now: now) {
                             status = String(localized: "Ready for automatic cleanup.")
@@ -259,7 +261,7 @@
                         }
                     }
                     canForceRemove = canForceRemove && uses[candidate.path] == nil && snapshot == generation
-                    next.append(summary(candidate, size: size, status: status, canRemove: canRemove, canForceRemove: canForceRemove, statusDetails: statusDetails))
+                    next.append(summary(candidate, titles: terminal.titles, size: size, status: status, canRemove: canRemove, canForceRemove: canForceRemove, statusDetails: statusDetails))
                 }
                 try saveClocks()
                 summaries = next.sorted { $0.workspace < $1.workspace }
@@ -270,8 +272,8 @@
             return messages
         }
 
-        private func summary(_ candidate: Candidate, size: Int64?, status: String, canRemove: Bool, canForceRemove: Bool = false, statusDetails: String? = nil) -> WorkspaceSummary {
-            WorkspaceSummary(id: candidate.path, workspace: candidate.path, associations: candidate.associations,
+        private func summary(_ candidate: Candidate, titles: [URL: String], size: Int64?, status: String, canRemove: Bool, canForceRemove: Bool = false, statusDetails: String? = nil) -> WorkspaceSummary {
+            WorkspaceSummary(id: candidate.path, workspace: candidate.path, associations: candidate.associations, associationTitles: titles,
                              sizeBytes: size, status: status, canRemove: canRemove, canForceRemove: canForceRemove, statusDetails: statusDetails)
         }
 
@@ -305,24 +307,33 @@
             return grouped.values.sorted { $0.path < $1.path }
         }
 
-        private func completion(_ candidate: Candidate) async -> (active: Bool, unknown: String?) {
+        private func completion(_ candidate: Candidate) async -> (active: Bool, unknown: String?, remoteHeads: Set<String>, titles: [URL: String]) {
             var active = candidate.associations.isEmpty
             var unknown = candidate.invalidReason
+            var remoteHeads: Set<String> = []
+            var titles: [URL: String] = [:]
             for url in Set(candidate.pullRequests) {
                 do {
-                    if try await !dependencies.pullRequestCompleted(url) {
+                    let state = try await dependencies.pullRequestState(url)
+                    titles[url] = state.title
+                    if !state.completed {
                         active = true
+                    }
+                    if let sha = state.headSHA, LocalWorkspaceSafety.validSHA(sha) {
+                        remoteHeads.insert(sha.lowercased())
                     }
                 } catch { unknown = String(localized: "A linked pull request could not be checked. Automatic cleanup is blocked.") }
             }
             for url in Set(candidate.tickets) {
                 do {
-                    if try await !dependencies.jiraCompleted(url) {
+                    let state = try await dependencies.jiraState(url)
+                    titles[url] = state.title
+                    if !state.completed {
                         active = true
                     }
                 } catch { unknown = String(localized: "A linked Jira issue could not be checked. Automatic cleanup is blocked.") }
             }
-            return (active, unknown)
+            return (active, unknown, remoteHeads, titles)
         }
 
         private func currentPRs(for path: String) throws -> [LocalWorkspaceRegistry.Workspace] {
@@ -338,7 +349,7 @@
                 let lock = try LocalWorkspaceLock(state: state)
                 defer { withExtendedLifetime(lock) {} }
                 guard try self.currentPRs(for: candidate.path) == candidate.prs else { throw Self.failure(String(localized: "The workspace registration changed during inspection.")) }
-                var managed = try await self.inspect(candidate, automatic: false)
+                var managed = try await self.inspect(candidate)
                 if automatic {
                     let terminal = await self.completion(candidate)
                     if terminal.active {
@@ -350,7 +361,8 @@
                     else { throw Self.failure(terminal.unknown ?? String(localized: "The workspace is no longer eligible for automatic cleanup.")) }
                     try await self.requireUnused(managed.workspace)
                     // Recheck identity, HEAD and local data after the direct remote status requests.
-                    managed = try await self.inspect(candidate, automatic: true)
+                    managed = try await self.inspect(candidate)
+                    try await self.checkAutomatic(managed, remoteHeads: terminal.remoteHeads)
                 }
                 if !automatic {
                     try await self.requireUnused(managed.workspace, force: force)
@@ -415,7 +427,7 @@
             return false
         }
 
-        private func inspect(_ candidate: Candidate, automatic: Bool) async throws -> Managed {
+        private func inspect(_ candidate: Candidate) async throws -> Managed {
             if let reason = candidate.invalidReason {
                 throw Self.failure(reason)
             }
@@ -475,9 +487,6 @@
             let managed = Managed(workspace: workspace, state: state, clone: clone, common: common,
                                   registration: registration, branch: branch, baseline: baseline)
             try Self.checkOperations(managed)
-            if automatic {
-                try await checkAutomatic(managed)
-            }
             return managed
         }
 
@@ -501,13 +510,77 @@
             return URL(fileURLWithPath: record.state)
         }
 
-        private func checkAutomatic(_ managed: Managed) async throws {
-            guard LocalWorkspaceSafety.validSHA(managed.baseline),
-                  try await LocalWorkspaceSafety.git(managed.workspace, ["rev-parse", "HEAD"]) == managed.baseline
-            else { throw Self.failure(String(localized: "The workspace contains local commits or a changed preparation baseline.")) }
+        private func checkAutomatic(_ managed: Managed, remoteHeads: Set<String>) async throws {
+            guard LocalWorkspaceSafety.validSHA(managed.baseline) else {
+                throw Self.failure(String(localized: "The preparation marker is invalid."))
+            }
+            let head = try await LocalWorkspaceSafety.git(managed.workspace, ["rev-parse", "HEAD"])
+            let changed = head != managed.baseline
+            if changed {
+                let onPullRequest = try await Self.isReachable(head, from: remoteHeads, clone: managed.clone)
+                if !onPullRequest {
+                    let upstreamHead = try await Self.advertisedUpstreamHead(managed)
+                    guard let upstreamHead, try await Self.isReachable(head, from: [upstreamHead], clone: managed.clone) else {
+                        throw Self.failure(String(localized: "The current worktree commit could not be verified on a remote."))
+                    }
+                }
+            }
             if let reason = try await LocalWorkspaceSafety.refreshWarning(managed.workspace, common: managed.common) {
                 throw Self.failure(reason)
             }
+            if changed {
+                guard try await LocalWorkspaceSafety.git(managed.workspace, ["rev-parse", "HEAD"]) == head,
+                      try await LocalWorkspaceSafety.git(managed.workspace, ["symbolic-ref", "-q", "HEAD"]) == managed.branch
+                else { throw Self.failure(String(localized: "The workspace changed or was used during inspection.")) }
+            }
+        }
+
+        private static func advertisedUpstreamHead(_ managed: Managed) async throws -> String? {
+            guard managed.branch.hasPrefix("refs/heads/") else { return nil }
+            let branch = String(managed.branch.dropFirst("refs/heads/".count))
+            let remote = try await LocalCommand.run(
+                "/usr/bin/git", ["config", "--get-all", "branch.\(branch).remote"], directory: managed.workspace
+            )
+            let merge = try await LocalCommand.run(
+                "/usr/bin/git", ["config", "--get-all", "branch.\(branch).merge"], directory: managed.workspace
+            )
+            let name = remote.output.trimmingCharacters(in: .newlines)
+            let ref = merge.output.trimmingCharacters(in: .newlines)
+            guard remote.status == 0, merge.status == 0,
+                  LocalWorkspaceSafety.matches(name, "[A-Za-z0-9][A-Za-z0-9._/-]*"),
+                  ref.hasPrefix("refs/heads/"), !ref.contains(where: \.isWhitespace)
+            else { return nil }
+            // Confirm this is a configured remote, not a path passed directly to ls-remote.
+            let remotes = try await LocalWorkspaceSafety.git(managed.workspace, ["remote"])
+            guard remotes.split(separator: "\n").contains(name[...]) else { return nil }
+            let advertisement = try await LocalCommand.run(
+                "/usr/bin/git", ["ls-remote", "--exit-code", "--refs", "--", name, ref], directory: managed.workspace
+            )
+            guard advertisement.status == 0 else { return nil }
+            for line in advertisement.output.split(separator: "\n") {
+                let fields = line.split(separator: "\t", omittingEmptySubsequences: false)
+                if fields.count == 2, fields[1] == ref, LocalWorkspaceSafety.validSHA(String(fields[0])) {
+                    return fields[0].lowercased()
+                }
+            }
+            return nil
+        }
+
+        private static func isReachable(_ head: String, from remoteHeads: Set<String>, clone: URL) async throws -> Bool {
+            if remoteHeads.contains(head) {
+                return true
+            }
+            for remoteHead in remoteHeads {
+                // Only the server's head is evidence; local tracking refs can survive a force-push.
+                let result = try await LocalCommand.run(
+                    "/usr/bin/git", ["--no-replace-objects", "merge-base", "--is-ancestor", head, remoteHead],
+                    directory: clone, environment: ["GIT_GRAFT_FILE": "/dev/null", "GIT_NO_LAZY_FETCH": "1"]
+                )
+                if result.status == 0 {
+                    return true
+                }
+            }
+            return false
         }
 
         private static func validateJiraLayout(_ record: JiraWorkspaceCoordinator.Record) throws {
