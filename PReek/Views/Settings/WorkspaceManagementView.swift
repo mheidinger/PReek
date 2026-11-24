@@ -86,10 +86,14 @@
                             .textSelection(.enabled)
                         ForEach(summary.associations, id: \.self) { url in
                             Link(destination: url) {
-                                Text(verbatim: url.absoluteString)
+                                let id = url.pathComponents.dropLast().last == "pull" ? "#\(url.lastPathComponent)" : url.lastPathComponent
+                                let title = summary.associationTitles[url]?.trimmingCharacters(in: .whitespacesAndNewlines)
+                                Text(verbatim: title.flatMap { $0.isEmpty ? nil : "\(id) — \($0)" } ?? id)
+                                    .fixedSize(horizontal: false, vertical: true)
                                     .textSelection(.enabled)
                             }
                             .font(.caption)
+                            .help(url.absoluteString)
                             .disabled(!externalActionsAllowed || busy)
                         }
                         Text(verbatim: summary.status)

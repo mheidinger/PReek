@@ -142,8 +142,8 @@
                     dependencies: .init(
                         jiraRecords: { preconditionFailure("Live workspace discovery is forbidden offline.") },
                         withJiraRemoval: { _, _ in preconditionFailure("Workspace removal is forbidden offline.") },
-                        pullRequestCompleted: { _ in preconditionFailure("GitHub lifecycle checks are forbidden offline.") },
-                        jiraCompleted: { _ in preconditionFailure("Jira lifecycle checks are forbidden offline.") },
+                        pullRequestState: { _ in preconditionFailure("GitHub lifecycle checks are forbidden offline.") },
+                        jiraState: { _ in preconditionFailure("Jira lifecycle checks are forbidden offline.") },
                         workspaceProcesses: { _ in preconditionFailure("Live process inspection is forbidden offline.") }
                     ),
                     initialSummaries: [
@@ -151,6 +151,10 @@
                             id: "/render.invalid/workspaces/jira/task-42-0123456789abcdef01234567",
                             workspace: "/render.invalid/workspaces/jira/task-42-0123456789abcdef01234567",
                             associations: [URL(string: "https://jira.invalid/browse/TASK-42")!, URL(string: "https://github.invalid/example/preek/pull/42")!],
+                            associationTitles: [
+                                URL(string: "https://jira.invalid/browse/TASK-42")!: "Improve trip search",
+                                URL(string: "https://github.invalid/example/preek/pull/42")!: "Handle empty search results",
+                            ],
                             sizeBytes: 1_250_000_000,
                             status: "Waiting for the 24-hour cleanup grace period.",
                             canRemove: true, canForceRemove: true

@@ -434,8 +434,8 @@
             let cleanup = LocalActionsCleanup(registry: registry, defaults: defaults, dependencies: .init(
                 jiraRecords: { try coordinator.recordsForCleanup() },
                 withJiraRemoval: { record, operation in try await coordinator.withCleanupRemoval(record, operation: operation) },
-                pullRequestCompleted: { _ in true },
-                jiraCompleted: { _ in true },
+                pullRequestState: { _ in (true, nil, nil) },
+                jiraState: { _ in (true, nil) },
                 workspaceProcesses: { _ in [] }
             ))
             cleanup.setEnabled(true)
@@ -471,8 +471,8 @@
             let cleanup = LocalActionsCleanup(registry: registry, defaults: defaults, dependencies: .init(
                 jiraRecords: { try coordinator.recordsForCleanup() },
                 withJiraRemoval: { record, operation in try await coordinator.withCleanupRemoval(record, operation: operation) },
-                pullRequestCompleted: { completedRequests.contains($0) },
-                jiraCompleted: { completedTickets.contains($0) },
+                pullRequestState: { (completedRequests.contains($0), nil, nil) },
+                jiraState: { (completedTickets.contains($0), nil) },
                 workspaceProcesses: { _ in [] }
             ))
             cleanup.setEnabled(true)

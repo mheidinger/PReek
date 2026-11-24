@@ -12,6 +12,7 @@
             var unknownURLs: Set<URL> = []
             var removalCount = 0
             var activeURLs: Set<URL> = []
+            var remoteHead: String?
             var jiraUnknown = false
             var inUse = false
             var application: LocalWorkspaceActivity.ApplicationInfo?
@@ -32,19 +33,19 @@
                         try await operation()
                         self.removalCount += 1
                     },
-                    pullRequestCompleted: { url in
+                    pullRequestState: { url in
                         try self.onCheck?()
                         if self.unknown || self.unknownURLs.contains(url) {
                             throw LocalActionError(message: "offline")
                         }
-                        return self.completed && !self.activeURLs.contains(url)
+                        return (self.completed && !self.activeURLs.contains(url), self.remoteHead, nil)
                     },
-                    jiraCompleted: { _ in
-                        guard !self.jira.isEmpty else { Issue.record("PR-only cleanup must not check Jira."); return false }
+                    jiraState: { _ in
+                        guard !self.jira.isEmpty else { Issue.record("PR-only cleanup must not check Jira."); return (false, nil) }
                         if self.jiraUnknown {
                             throw LocalActionError(message: "Jira is unavailable")
                         }
-                        return self.jiraDone
+                        return (self.jiraDone, nil)
                     },
                     workspaceProcesses: { workspace in
                         self.processChecks += 1
@@ -332,6 +333,78 @@
             if scenario == "untracked" {
                 #expect(try String(contentsOf: workspace.appendingPathComponent("untracked.txt"), encoding: .utf8) == "user data\n")
             }
+        }
+
+        @Test(arguments: ["same-head", "remote-ahead", "local-only", "changed-remote", "dirty"])
+        func cleanupRequiresCurrentRemoteProofForChangedHead(_ scenario: String) async throws {
+            let fixture = try await Fixture()
+            defer { fixture.remove() }
+            let entry = try await fixture.addWorkspace()
+            let workspace = URL(fileURLWithPath: entry.workspace)
+            _ = try await Fixture.git(workspace, ["commit", "--allow-empty", "-m", "worktree commit"])
+            let head = try await Fixture.git(workspace, ["rev-parse", "HEAD"])
+            let branch = try await Fixture.git(workspace, ["symbolic-ref", "HEAD"])
+            switch scenario {
+            case "remote-ahead":
+                fixture.checks.remoteHead = try await Fixture.git(workspace, ["commit-tree", "HEAD^{tree}", "-p", head, "-m", "newer remote commit"])
+            case "local-only":
+                fixture.checks.remoteHead = fixture.initial
+            default:
+                fixture.checks.remoteHead = head
+            }
+            let dirtyFile = workspace.appendingPathComponent("untracked.txt")
+            if scenario == "dirty" {
+                try Data("local data".utf8).write(to: dirtyFile)
+            }
+            if scenario == "changed-remote" {
+                await fixture.cleanup.refresh(now: fixture.now)
+                var checks = 0
+                fixture.checks.onCheck = {
+                    checks += 1
+                    if checks == 2 {
+                        fixture.checks.remoteHead = fixture.initial
+                    }
+                }
+            }
+
+            _ = await fixture.cleanup.clean(now: fixture.now)
+
+            let removed = scenario == "same-head" || scenario == "remote-ahead"
+            #expect(FileManager.default.fileExists(atPath: workspace.path) == !removed)
+            if scenario == "dirty" {
+                #expect(try Data(contentsOf: dirtyFile) == Data("local data".utf8))
+            }
+            #expect(try await Fixture.git(fixture.clone, ["rev-parse", branch]) == head)
+        }
+
+        @Test(arguments: ["pushed", "rewound", "deleted"])
+        func cleanupChecksConfiguredUpstreamOnTheRemote(_ scenario: String) async throws {
+            let fixture = try await Fixture()
+            defer { fixture.remove() }
+            let entry = try await fixture.addWorkspace()
+            let workspace = URL(fileURLWithPath: entry.workspace)
+            let remote = fixture.directory.appendingPathComponent("pushed.git")
+            let ref = "refs/heads/topic"
+            let tracking = "refs/remotes/backup/topic"
+            _ = try await Fixture.git(fixture.directory, ["init", "--bare", remote.path])
+            _ = try await Fixture.git(workspace, ["remote", "add", "backup", remote.path])
+            _ = try await Fixture.git(workspace, ["commit", "--allow-empty", "-m", "worktree commit"])
+            let head = try await Fixture.git(workspace, ["rev-parse", "HEAD"])
+            let branch = try await Fixture.git(workspace, ["symbolic-ref", "HEAD"])
+            _ = try await Fixture.git(workspace, ["push", "--set-upstream", "backup", "HEAD:\(ref)"])
+            if scenario == "rewound" {
+                _ = try await Fixture.git(remote, ["update-ref", ref, fixture.initial])
+            } else if scenario == "deleted" {
+                _ = try await Fixture.git(remote, ["update-ref", "-d", ref])
+            } else {
+                // The commit is on the server even if the local tracking ref is absent.
+                _ = try await Fixture.git(workspace, ["update-ref", "-d", tracking])
+            }
+
+            _ = await fixture.cleanup.clean(now: fixture.now)
+
+            #expect(FileManager.default.fileExists(atPath: workspace.path) == (scenario != "pushed"))
+            #expect(try await Fixture.git(fixture.clone, ["rev-parse", branch]) == head)
         }
 
         @Test(arguments: ["merge", "bisect"])
@@ -1003,8 +1076,8 @@
             let cleanup = LocalActionsCleanup(registry: LocalWorkspaceRegistry(directory: directory), dependencies: .init(
                 jiraRecords: { Issue.record("Unexpected initialization reconciliation"); return [] },
                 withJiraRemoval: { _, _ in Issue.record("Unexpected initialization removal") },
-                pullRequestCompleted: { _ in Issue.record("Unexpected initialization PR check"); return false },
-                jiraCompleted: { _ in Issue.record("Unexpected initialization Jira check"); return false },
+                pullRequestState: { _ in Issue.record("Unexpected initialization PR check"); return (false, nil, nil) },
+                jiraState: { _ in Issue.record("Unexpected initialization Jira check"); return (false, nil) },
                 workspaceProcesses: { _ in Issue.record("Unexpected initialization process check"); return [] }
             ), initialSummaries: [initial])
             #expect(cleanup.summaries == [initial])
@@ -1038,8 +1111,8 @@
                 dependencies: .init(
                     jiraRecords: { try coordinator.recordsForCleanup() },
                     withJiraRemoval: { record, operation in try await coordinator.withCleanupRemoval(record, operation: operation) },
-                    pullRequestCompleted: { _ in true },
-                    jiraCompleted: { _ in Issue.record("A PR discovery record has no Jira owner"); return false },
+                    pullRequestState: { _ in (true, nil, nil) },
+                    jiraState: { _ in Issue.record("A PR discovery record has no Jira owner"); return (false, nil) },
                     workspaceProcesses: { _ in [] }
                 )
             )

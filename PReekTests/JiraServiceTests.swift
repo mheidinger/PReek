@@ -176,9 +176,9 @@ struct JiraServiceTests {
         let fixture = JiraHTTPFixture { request in
             #expect(request.url?.path == "/jira/rest/api/2/issue/PROJ-1")
             let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems
-            #expect(query == [URLQueryItem(name: "fields", value: "status,resolution,resolutiondate")])
+            #expect(query == [URLQueryItem(name: "fields", value: "status,resolution,resolutiondate,summary")])
             return .json("""
-            {"key":"PROJ-1","fields":{"status":{"name":"Done","statusCategory":{"key":"\(category)"}},"resolution":{"name":"Fixed"},"resolutiondate":"2026-01-01"}}
+            {"key":"PROJ-1","fields":{"summary":"Improve trip search","status":{"name":"Done","statusCategory":{"key":"\(category)"}},"resolution":{"name":"Fixed"},"resolutiondate":"2026-01-01"}}
             """)
         }
         defer { fixture.close() }
@@ -186,7 +186,9 @@ struct JiraServiceTests {
         configuration.jql = ""
         let service = JiraService(configuration: configuration, session: fixture.session)
         let url = try #require(URL(string: configuration.serverURL + "/browse/PROJ-1"))
-        #expect(try await service.isCompleted(issueURL: url) == (category == "done"))
+        let state = try await service.cleanupState(issueURL: url)
+        #expect(state.completed == (category == "done"))
+        #expect(state.title == "Improve trip search")
         #expect(fixture.requests.count == 1)
     }
 
@@ -202,7 +204,7 @@ struct JiraServiceTests {
         defer { fixture.close() }
         let url = try #require(URL(string: fixture.configuration.serverURL + "/browse/PROJ-1"))
         await #expect(throws: JiraService.ServiceError.invalidResponse) {
-            try await fixture.service.isCompleted(issueURL: url)
+            try await fixture.service.cleanupState(issueURL: url)
         }
     }
 
@@ -212,7 +214,7 @@ struct JiraServiceTests {
         defer { fixture.close() }
         let url = try #require(URL(string: fixture.configuration.serverURL + "/browse/PROJ-1"))
         await #expect(throws: JiraService.ServiceError.self) {
-            try await fixture.service.isCompleted(issueURL: url)
+            try await fixture.service.cleanupState(issueURL: url)
         }
     }
 
@@ -230,7 +232,7 @@ struct JiraServiceTests {
         let host = try #require(URL(string: fixture.configuration.serverURL)?.host)
         let url = try #require(URL(string: value.hasPrefix("https:") ? value : "https://\(host)" + value))
         await #expect(throws: JiraService.ServiceError.invalidConfiguration) {
-            try await fixture.service.isCompleted(issueURL: url)
+            try await fixture.service.cleanupState(issueURL: url)
         }
         #expect(fixture.requests.isEmpty)
     }
@@ -250,7 +252,7 @@ struct JiraServiceTests {
         wrongPort.port = 444
         for components in [credentials, insecure, wrongPort] {
             await #expect(throws: JiraService.ServiceError.invalidConfiguration) {
-                try await fixture.service.isCompleted(issueURL: #require(components.url))
+                try await fixture.service.cleanupState(issueURL: #require(components.url))
             }
         }
         #expect(fixture.requests.isEmpty)
@@ -261,7 +263,7 @@ struct JiraServiceTests {
         defer { fixture.close() }
         let url = try #require(URL(string: fixture.configuration.serverURL + "/browse/PROJ-1"))
         await #expect(throws: JiraService.ServiceError.network) {
-            try await fixture.service.isCompleted(issueURL: url)
+            try await fixture.service.cleanupState(issueURL: url)
         }
     }
 

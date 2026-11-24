@@ -3267,6 +3267,16 @@
         }
       }
     },
+    "The current worktree commit could not be verified on a remote." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PReek konnte nicht bestätigen, dass der aktuelle Worktree-Commit in einem Remote-Repository vorhanden ist."
+          }
+        }
+      }
+    },
     "The default query shows your assigned tickets that are not done." : {
       "localizations" : {
         "de" : {
@@ -4058,16 +4068,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Der Bereinigungszustand des Worktrees ist unsicher."
-          }
-        }
-      }
-    },
-    "The workspace contains local commits or a changed preparation baseline." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Der Worktree enthält lokale Commits oder eine geänderte Vorbereitungsbasis."
           }
         }
       }

@@ -975,9 +975,9 @@
                 jiraRecords: { [] }, withJiraRemoval: { _, _ in
                     Issue.record("PR-only cleanup must not invoke Jira removal.")
                     throw LocalActionError(message: "Unexpected Jira removal")
-                }, pullRequestCompleted: { _ in true }, jiraCompleted: { _ in
+                }, pullRequestState: { _ in (true, nil, nil) }, jiraState: { _ in
                     Issue.record("PR-only cleanup must not check Jira.")
-                    return false
+                    return (false, nil)
                 }, workspaceProcesses: { _ in [] }
             ))
             let request = try PullRequest(
