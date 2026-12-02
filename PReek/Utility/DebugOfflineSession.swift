@@ -195,19 +195,31 @@
                     status: "In Progress",
                     url: URL(string: "https://jira.example.invalid/jira/browse/DEMO-42")!,
                     description: "A synthetic ticket for offline UI verification.",
-                    comments: ["Keep the GitHub unread indicator exclusive to pull requests."]
+                    comments: ["Keep the GitHub unread indicator exclusive to pull requests."],
+                    priority: "High", issueType: "Story", updated: Date.now.addingTimeInterval(-1800),
+                    statusColorName: "inprogress"
                 ),
                 JiraIssue(
                     id: "10002", key: "DEMO-108",
-                    summary: "Check a longer ticket title wraps naturally without hiding the status or browser and local agent actions",
+                    summary: "Check a longer ticket title wraps naturally without hiding the status or local agent actions",
                     status: "Ready for Development",
-                    url: URL(string: "https://jira.example.invalid/jira/browse/DEMO-108")!
+                    url: URL(string: "https://jira.example.invalid/jira/browse/DEMO-108")!,
+                    priority: "Medium", issueType: "Bug", updated: Date.now.addingTimeInterval(-172_800),
+                    statusColorName: "default"
                 ),
                 JiraIssue(
                     id: "10003", key: "OPS-7",
                     summary: "Resume work in the existing ticket worktree",
                     status: "To Do",
-                    url: URL(string: "https://jira.example.invalid/jira/browse/OPS-7")!
+                    url: URL(string: "https://jira.example.invalid/jira/browse/OPS-7")!,
+                    issueType: "Task"
+                ),
+                JiraIssue(
+                    id: "10004", key: "DEMO-109",
+                    summary: "Show completed work with its Jira status color",
+                    status: "Done",
+                    url: URL(string: "https://jira.example.invalid/jira/browse/DEMO-109")!,
+                    priority: "Low", issueType: "Task", statusColorName: "success"
                 ),
             ]
         }

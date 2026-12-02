@@ -306,7 +306,7 @@ class GitHubService {
             let (data, response) = try await sendRequest(request: request)
             guard (200 ... 299).contains(response.statusCode) else {
                 let message = (try? JSONDecoder().decode(GitHubErrorResponse.self, from: data))?.message
-                throw LocalActionError(message: message ?? "GitHub returned HTTP \(response.statusCode).")
+                throw LocalActionError(message: message ?? String(localized: "GitHub returned HTTP \(response.statusCode)."))
             }
             return (data, response)
         }

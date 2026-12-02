@@ -3,6 +3,17 @@ import SwiftUI
     import AppKit
 #endif
 
+/// Jira supplies palette names, not theme-specific RGB values.
+private let jiraStatusColors: [JiraIssue.StatusColor: Color] = [
+    .neutral: .secondary,
+    .blueGray: .blue.mix(with: .gray, by: 0.6),
+    .blue: .blue,
+    .green: .green,
+    .yellow: .yellow,
+    .brown: .brown,
+    .red: .red,
+]
+
 struct JiraIssuesView: View {
     @ObservedObject var model: JiraIssuesViewModel
     @EnvironmentObject private var configViewModel: ConfigViewModel
@@ -31,9 +42,6 @@ struct JiraIssuesView: View {
                         }
                     }
                 }
-                statusBar
-                    .padding(.horizontal)
-                    .background(.background.opacity(0.7))
             }
         #else
             NavigationStack {
@@ -81,25 +89,39 @@ struct JiraIssuesView: View {
                 Spacer(minLength: 8)
                 Text(issue.status)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 3)
-                    .background(.quaternary, in: Capsule())
+                    .background(jiraStatusColors[issue.statusColor, default: .secondary].opacity(0.2), in: Capsule())
             }
             Link(destination: issue.url) {
                 Text(issue.summary)
                     .font(.headline)
+                    .foregroundStyle(.primary)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .buttonStyle(.plain)
             .disabled(!externalActionsAllowed)
-            HStack {
-                Link(destination: issue.url) {
-                    Label("Open in Browser", systemImage: "arrow.up.right.square")
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                if let priority = issue.priority {
+                    Label(priority, systemImage: "flag")
                 }
-                .disabled(!externalActionsAllowed)
+                if let issueType = issue.issueType {
+                    Label(issueType, systemImage: "square.stack")
+                }
+                Spacer(minLength: 0)
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                if let updated = issue.updated {
+                    TimeSensitiveText(getText: { String(localized: "Updated \(updated.formatRelative)") })
+                        .foregroundStyle(.secondary)
+                        .help(updated.formatted(date: .complete, time: .shortened))
+                }
+                Spacer(minLength: 0)
                 #if os(macOS)
-                    Spacer()
                     if let localActions {
                         JiraAgentButton(issue: issue, configuration: configViewModel.jira, controller: localActions)
                     }

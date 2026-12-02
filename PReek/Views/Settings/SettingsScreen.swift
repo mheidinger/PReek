@@ -8,7 +8,7 @@ func getAppVersion() -> String {
     if let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String {
         return appVersion
     }
-    return "Unknown"
+    return String(localized: "Unknown")
 }
 
 struct SettingsScreen: View {
@@ -236,14 +236,14 @@ struct SettingsScreen: View {
             Stepper(value: $configViewModel.onStartFetchWeeks, in: 0 ... 100) {
                 #if os(iOS)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Fetch PRs from notifications of last")
+                        Text("PR notification lookback")
                         Text("\(configViewModel.onStartFetchWeeks) weeks")
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
                     }
                 #else
                     HStack {
-                        Text("Fetch PRs from notifications of last")
+                        Text("PR notification lookback")
                         Spacer()
                         Text("\(configViewModel.onStartFetchWeeks) weeks")
                             .monospacedDigit()
@@ -253,14 +253,14 @@ struct SettingsScreen: View {
             Stepper(value: $configViewModel.deleteAfterWeeks, in: 0 ... 100) {
                 #if os(iOS)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Remove PRs not updated since")
+                        Text("Remove inactive PRs after")
                         Text("\(configViewModel.deleteAfterWeeks) weeks")
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
                     }
                 #else
                     HStack {
-                        Text("Remove PRs not updated since")
+                        Text("Remove inactive PRs after")
                         Spacer()
                         Text("\(configViewModel.deleteAfterWeeks) weeks")
                             .monospacedDigit()
