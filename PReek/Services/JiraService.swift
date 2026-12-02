@@ -71,7 +71,7 @@ struct JiraService {
             try Task.checkCancellation()
             let page: SearchPage = try await get(path: ["search"], query: [
                 URLQueryItem(name: "jql", value: configuration.jql),
-                URLQueryItem(name: "fields", value: "summary,status"),
+                URLQueryItem(name: "fields", value: "summary,status,priority,issuetype,updated"),
                 URLQueryItem(name: "startAt", value: String(startAt)),
                 URLQueryItem(name: "maxResults", value: "100"),
             ])
@@ -96,7 +96,7 @@ struct JiraService {
     func issue(key: String) async throws -> JiraIssue {
         guard Self.validKey(key) else { throw ServiceError.invalidConfiguration }
         let detail: IssueDTO = try await get(path: ["issue", key], query: [
-            URLQueryItem(name: "fields", value: "summary,status,description"),
+            URLQueryItem(name: "fields", value: "summary,status,description,priority,issuetype,updated"),
         ])
         guard Self.validKey(detail.key), !detail.id.isEmpty else { throw ServiceError.invalidResponse }
         let browseBaseURL = try baseURL().appendingPathComponent("browse")
@@ -167,7 +167,9 @@ struct JiraService {
         guard !issue.id.isEmpty, Self.validKey(issue.key) else { throw ServiceError.invalidResponse }
         let browseURL = browseBaseURL.appendingPathComponent(issue.key)
         return JiraIssue(id: issue.id, key: issue.key, summary: issue.fields.summary, status: issue.fields.status.name,
-                         url: browseURL, description: issue.fields.description, comments: comments)
+                         url: browseURL, description: issue.fields.description, comments: comments,
+                         priority: issue.fields.priority?.name, issueType: issue.fields.issuetype?.name, updated: issue.fields.updated,
+                         statusColorName: issue.fields.status.statusCategory?.colorName)
     }
 
     private static func validKey(_ key: String) -> Bool {
@@ -249,7 +251,12 @@ struct JiraService {
             throw ServiceError.unauthorized
         }
         do {
-            return try JSONDecoder().decode(Response.self, from: data)
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .custom { decoder in
+                let value = try decoder.singleValueContainer().decode(String.self)
+                return try Date.ISO8601FormatStyle().parse(value)
+            }
+            return try decoder.decode(Response.self, from: data)
         } catch {
             throw ServiceError.invalidResponse
         }
@@ -308,9 +315,21 @@ struct JiraService {
             let summary: String
             let status: Status
             let description: String?
+            let priority: NamedField?
+            let issuetype: NamedField?
+            let updated: Date?
         }
 
         struct Status: Decodable {
+            let name: String
+            let statusCategory: Category?
+        }
+
+        struct Category: Decodable {
+            let colorName: String?
+        }
+
+        struct NamedField: Decodable {
             let name: String
         }
     }

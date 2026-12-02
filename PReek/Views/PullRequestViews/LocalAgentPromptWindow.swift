@@ -80,7 +80,7 @@
                 backing: .buffered,
                 defer: false
             )
-            window.title = "Local agent — \(target.identifier)"
+            window.title = String(localized: "Local agent for \(target.identifier)")
             window.minSize = NSSize(width: 520, height: 400)
             window.isReleasedWhenClosed = false
             super.init(window: window)
@@ -185,7 +185,7 @@
         private func requestLaunch() {
             let shouldSave = saveAction
             let action = LocalAgentAction(
-                name: shouldSave ? name.trimmingCharacters(in: .whitespacesAndNewlines) : "Custom prompt",
+                name: shouldSave ? name.trimmingCharacters(in: .whitespacesAndNewlines) : String(localized: "Custom prompt"),
                 prompt: prompt,
                 kind: .custom
             )

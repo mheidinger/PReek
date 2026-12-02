@@ -11,6 +11,18 @@ PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Where the latest build's dSYM is kept (gitignored) so release samples can always be symbolicated.
 DSYM_DEST="$PROJECT_DIR/dSYMs"
 
+# Resolve the pnpm global tool before starting the release build.
+if ! PNPM_GLOBAL_BIN="$(pnpm bin --global)"; then
+  echo "Could not resolve pnpm's global bin directory." >&2
+  exit 1
+fi
+
+CREATE_DMG="$PNPM_GLOBAL_BIN/create-dmg"
+if [ -z "$PNPM_GLOBAL_BIN" ] || [ ! -x "$CREATE_DMG" ]; then
+  echo "create-dmg is not installed. Run: pnpm add --global create-dmg" >&2
+  exit 1
+fi
+
 PRODUCT_NAME="PReek"
 MARKETING_VERSION=$(xcodebuild -showBuildSettings -scheme "$SCHEME_NAME" -project "$PROJECT_PATH" -destination "platform=macOS,arch=arm64" 2>&1 | grep MARKETING_VERSION | awk '{print $3}')
 
@@ -84,34 +96,15 @@ fi
 echo "Export completed successfully"
 echo ""
 
-# Step 3: Setup Node environment
-echo "=== Setting up Node Environment ==="
-fnm use v22 > "$LOGS_PATH/03-fnm.log" 2>&1
-
-if [ $? -ne 0 ]; then
-  echo "Failed to set Node version with fnm. Check log: $LOGS_PATH/03-fnm.log"
-  exit 1
-fi
-
-echo "Node environment ready"
-echo ""
-
-# Step 4: Create DMG
+# Step 3: Create DMG
 echo "=== Creating DMG ==="
 
 pushd "$BUILD_PATH" > /dev/null
 
-npm install --global create-dmg > "$LOGS_PATH/04-npm-install.log" 2>&1
+"$CREATE_DMG" --no-version-in-filename "$PRODUCT_NAME.app" > "$LOGS_PATH/03-create-dmg.log" 2>&1
 
 if [ $? -ne 0 ]; then
-  echo "npm install failed. Check log: $LOGS_PATH/04-npm-install.log"
-  exit 1
-fi
-
-create-dmg --no-version-in-filename "$PRODUCT_NAME.app" > "$LOGS_PATH/05-create-dmg.log" 2>&1
-
-if [ $? -ne 0 ]; then
-  echo "Creating DMG failed. Check log: $LOGS_PATH/05-create-dmg.log"
+  echo "Creating DMG failed. Check log: $LOGS_PATH/03-create-dmg.log"
   exit 1
 fi
 
@@ -123,7 +116,7 @@ popd > /dev/null
 echo "DMG created successfully: $DMG_PATH"
 echo ""
 
-# Step 5: Submit for Notarization
+# Step 4: Submit for Notarization
 echo "=== Submitting for Notarization ==="
 xcrun notarytool submit \
   -p "$AC_PASSWORD" \
@@ -131,7 +124,7 @@ xcrun notarytool submit \
   "$DMG_PATH" \
   --wait \
   --timeout 2h \
-  --output-format plist > "$BUILD_PATH/NotarizationResponse.plist" 2> "$LOGS_PATH/06-notarization.log"
+  --output-format plist > "$BUILD_PATH/NotarizationResponse.plist" 2> "$LOGS_PATH/04-notarization.log"
 
 if [ $? -eq 0 ]; then
   message=$(/usr/libexec/PlistBuddy -c "Print :message" "$BUILD_PATH/NotarizationResponse.plist")
@@ -145,12 +138,12 @@ fi
 echo "$message: $status"
 echo ""
 
-# Step 6: Staple Notarization Ticket
+# Step 5: Staple Notarization Ticket
 echo "=== Stapling Notarization Ticket ==="
-xcrun stapler staple "$DMG_PATH" > "$LOGS_PATH/07-stapler.log" 2>&1
+xcrun stapler staple "$DMG_PATH" > "$LOGS_PATH/05-stapler.log" 2>&1
 
 if [ $? -ne 0 ]; then
-  echo "Failed stapling ticket to DMG. Check log: $LOGS_PATH/07-stapler.log"
+  echo "Failed stapling ticket to DMG. Check log: $LOGS_PATH/05-stapler.log"
   exit 1
 fi
 

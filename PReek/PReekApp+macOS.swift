@@ -116,6 +116,7 @@
     extension MenuBarAppDelegate: NSPopoverDelegate {
         func popoverDidClose(_: Foundation.Notification) {
             pullRequestsViewModel?.setPresentationActive(false)
+            MainScreen.resetJiraSelection()
             // A closed popover can retain its hosting view without SwiftUI delivering onDisappear.
             // Recreate it on the next opening so transient disclosure state is reset as intended.
             popover.contentViewController = nil
@@ -142,10 +143,8 @@
         @ObservedObject var configViewModel: ConfigViewModel
         @ObservedObject var jiraIssuesViewModel: JiraIssuesViewModel
         var closeWindow: () -> Void
-        @FocusState private var isContentFocused: Bool
 
         @State private var isPresented = false
-        @State private var focusTask: Task<Void, Never>?
 
         var body: some View {
             ContentView(
@@ -156,7 +155,6 @@
             )
             .environment(\.localActionsController, LocalActionsController.shared)
             .frame(width: 600, height: 400)
-            .focused($isContentFocused)
             .onAppear { setPresented(true) }
             .onDisappear { setPresented(false) }
         }
@@ -165,19 +163,6 @@
             guard isPresented != presented else { return }
             isPresented = presented
             pullRequestsViewModel.setPresentationActive(presented)
-
-            focusTask?.cancel()
-
-            if presented {
-                focusTask = Task {
-                    // Let AppKit finish its menu-opening navigation request before changing focus.
-                    try? await Task.sleep(for: .milliseconds(100))
-                    guard !Task.isCancelled, isPresented else { return }
-                    isContentFocused = true
-                }
-            } else {
-                isContentFocused = false
-            }
         }
     }
 #endif

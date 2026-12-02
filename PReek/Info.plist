@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>PReek opens local pull request agent sessions in Ghostty.</string>
+	<string>PReek opens local agent sessions in Ghostty.</string>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>

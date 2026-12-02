@@ -58,6 +58,23 @@ struct StatusBarView: View {
 
     var body: some View {
         HStack {
+            Spacer()
+
+            if let error = pullRequestsViewModel.error {
+                Text("Failed to fetch notifications")
+                    .foregroundStyle(.red)
+                    .help(error.localizedDescription)
+            } else if pullRequestsViewModel.hasPendingDisplayUpdates {
+                Button(action: pullRequestsViewModel.applyPendingDisplayUpdates) {
+                    Label("Updates available", systemImage: "arrow.down.circle")
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.accent)
+                .help("Show updated pull requests")
+            } else {
+                LastUpdatedText(lastUpdated: pullRequestsViewModel.lastUpdated)
+                    .fixedSize()
+            }
             StatusBarButton(imageSystemName: "line.3.horizontal.decrease.circle", action: { showFilterPopover = true })
                 .help("Filters")
                 .popover(isPresented: $showFilterPopover, arrowEdge: .bottom) {
@@ -83,25 +100,10 @@ struct StatusBarView: View {
                         }
                     }
                 }
-
-            Spacer()
-
-            if let error = pullRequestsViewModel.error {
-                Text("Failed to fetch notifications")
-                    .foregroundStyle(.red)
-                    .help(error.localizedDescription)
-            } else if pullRequestsViewModel.hasPendingDisplayUpdates {
-                Button(action: pullRequestsViewModel.applyPendingDisplayUpdates) {
-                    Label("Updates available", systemImage: "arrow.down.circle")
-                }
-                .buttonStyle(.borderless)
-                .foregroundStyle(.accent)
-                .help("Show updated pull requests")
-            }
             RefreshStatusView(
                 lastUpdated: pullRequestsViewModel.lastUpdated,
                 isRefreshing: pullRequestsViewModel.isRefreshing,
-                showsLastUpdated: pullRequestsViewModel.error == nil && !pullRequestsViewModel.hasPendingDisplayUpdates,
+                showsLastUpdated: false,
                 refresh: pullRequestsViewModel.triggerManualUpdatePullRequests
             )
         }

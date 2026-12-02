@@ -5,6 +5,8 @@ struct PullRequestsDisclosureGroupList: View {
     var setRead: (PullRequest.ID, Bool) -> Void
     var viewerLogin: String? = nil
 
+    @FocusState private var focusedPullRequest: PullRequest.ID?
+
     var body: some View {
         GeometryReader { geometry in
             ScrollView {
@@ -19,6 +21,7 @@ struct PullRequestsDisclosureGroupList: View {
                             viewerLogin: viewerLogin
                         )
                         .equatable()
+                        .focused($focusedPullRequest, equals: pullRequest.id)
 
                         if pullRequest.id != pullRequests.last?.id {
                             Divider()
@@ -33,6 +36,7 @@ struct PullRequestsDisclosureGroupList: View {
                 .padding(.vertical, 5)
             }
         }
+        .defaultFocus($focusedPullRequest, pullRequests.first?.id)
     }
 }
 

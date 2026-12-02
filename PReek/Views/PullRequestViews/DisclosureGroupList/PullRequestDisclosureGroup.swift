@@ -40,9 +40,26 @@ struct PullRequestDisclosureGroup: View, Equatable {
             }
         }
         .padding(.leading, 10)
-        .onDisappear {
-            sectionExpanded = false
-        }
+        #if os(macOS)
+            .padding(.vertical, 4)
+            .contentShape(.focusEffect, RoundedRectangle(cornerRadius: 6).inset(by: 2))
+            .focusable()
+            .onKeyPress(keys: [.space, .return]) { _ in
+                sectionExpanded.toggle()
+                return .handled
+            }
+            .onKeyPress(.rightArrow) {
+                sectionExpanded = true
+                return .handled
+            }
+            .onKeyPress(.leftArrow) {
+                sectionExpanded = false
+                return .handled
+            }
+        #endif
+            .onDisappear {
+                sectionExpanded = false
+            }
     }
 }
 

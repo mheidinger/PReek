@@ -100,6 +100,102 @@ struct JiraServiceTests {
         #expect(fixture.requests.count == 3)
     }
 
+    @Test(arguments: [
+        "2026-11-19T09:30:00.000+0000",
+        "2026-11-19T10:30:00.000+01:00",
+        "2026-11-19T09:30:00Z",
+    ])
+    func mapsTicketMetadataAndJiraTimestampOffsets(_ timestamp: String) async throws {
+        let issueJSON = """
+        {"id":"1","key":"PROJ-1","fields":{"summary":"Fix login","status":{"name":"Open","statusCategory":{"colorName":"green"}},
+        "priority":{"name":"Critical"},"issuetype":{"name":"Bug"},"updated":"\(timestamp)"}}
+        """
+        let fixture = JiraHTTPFixture { request in
+            if request.url!.path.hasSuffix("/comment") {
+                return .json(#"{"startAt":0,"total":0,"comments":[]}"#)
+            }
+            if request.url!.path.hasSuffix("/search") {
+                return .json(Self.searchPage(start: 0, total: 1, issues: [issueJSON]))
+            }
+            return .json(issueJSON)
+        }
+        defer { fixture.close() }
+        let listed = try #require(try await fixture.service.issues().first)
+        let detail = try await fixture.service.issue(key: "PROJ-1")
+        for issue in [listed, detail] {
+            #expect(issue.priority == "Critical")
+            #expect(issue.issueType == "Bug")
+            #expect(issue.updated == Date(timeIntervalSince1970: 1_795_080_600))
+            #expect(issue.statusColorName == "green")
+        }
+    }
+
+    @Test(arguments: ["", #","priority":null,"issuetype":null,"updated":null"#])
+    func missingMetadataDoesNotHideTickets(_ metadata: String) async throws {
+        let fixture = JiraHTTPFixture { _ in
+            .json(Self.searchPage(start: 0, total: 1, issues: [
+                """
+                {"id":"1","key":"PROJ-1","fields":{"summary":"Fix login","status":{"name":"Open"}\(metadata)}}
+                """,
+            ]))
+        }
+        defer { fixture.close() }
+        let issue = try #require(try await fixture.service.issues().first)
+        #expect(issue.key == "PROJ-1")
+        #expect(issue.priority == nil)
+        #expect(issue.issueType == nil)
+        #expect(issue.updated == nil)
+        #expect(issue.statusColorName == nil)
+        #expect(issue.statusColor == .neutral)
+    }
+
+    @Test(arguments: [
+        #"null"#,
+        #"{}"#,
+        #"{"colorName":null}"#,
+        #"{"colorName":"future-color"}"#,
+    ])
+    func unfamiliarStatusCategoryDoesNotHideTickets(_ category: String) async throws {
+        let fixture = JiraHTTPFixture { _ in
+            .json(Self.searchPage(start: 0, total: 1, issues: [
+                """
+                {"id":"1","key":"PROJ-1","fields":{"summary":"Fix login",
+                "status":{"name":"Custom status","statusCategory":\(category)}}}
+                """,
+            ]))
+        }
+        defer { fixture.close() }
+        let issue = try #require(try await fixture.service.issues().first)
+        #expect(issue.status == "Custom status")
+        #expect(issue.statusColorName == (category.contains("future-color") ? "future-color" : nil))
+    }
+
+    @Test(arguments: [
+        ("default", JiraIssue.StatusColor.neutral),
+        ("inprogress", .blue),
+        ("success", .green),
+        ("medium-gray", .neutral),
+        ("blue-gray", .blueGray),
+        ("yellow", .yellow),
+        ("green", .green),
+        ("brown", .brown),
+        ("warm-red", .red),
+        ("future-color", .neutral),
+    ])
+    func mapsReportedStatusColorsToBadgePalette(_ colorName: String, expected: JiraIssue.StatusColor) async throws {
+        let fixture = JiraHTTPFixture { _ in
+            .json(Self.searchPage(start: 0, total: 1, issues: [
+                """
+                {"id":"1","key":"PROJ-1","fields":{"summary":"Fix login",
+                "status":{"name":"Custom workflow status","statusCategory":{"colorName":"\(colorName)"}}}}
+                """,
+            ]))
+        }
+        defer { fixture.close() }
+        let issue = try #require(try await fixture.service.issues().first)
+        #expect(issue.statusColor == expected)
+    }
+
     @Test func supportsMissingTotalAndStopsOnEmptyPage() async throws {
         let fixture = JiraHTTPFixture { request in
             let start = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems!.first { $0.name == "startAt" }!.value!
