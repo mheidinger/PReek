@@ -132,6 +132,7 @@
 				Utility/UIRenderOptions.swift,
 				ViewModel/ConfigViewModel.swift,
 				ViewModel/JiraIssuesViewModel.swift,
+				ViewModel/PullRequestsViewModel.swift,
 			);
 			target = 6C1CB6CD2C920E2E00305288 /* PReekTests */;
 		};

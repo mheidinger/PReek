@@ -19,9 +19,16 @@ class PullRequestsViewModel: ObservableObject {
         }
     #endif
 
+    struct RefreshRequests {
+        var fetchViewer: @MainActor () async throws -> Viewer = GitHubService.fetchViewer
+        var fetchNotifications: @MainActor (Date, ([Notification]) async throws -> Set<String>) async throws -> Set<String> =
+            GitHubService.fetchUserNotifications
+    }
+
     private let logger = Logger()
     private let configStore: any ConfigStore
     private let dataSource: DataSource
+    private let refreshRequests: RefreshRequests
     private var cancellables = Set<AnyCancellable>()
     private var timer: Timer?
     @Published private(set) var viewer: Viewer?
@@ -50,10 +57,12 @@ class PullRequestsViewModel: ObservableObject {
         defaults: UserDefaults = .standard,
         configStore: any ConfigStore = PersistentConfigStore(),
         initialState: InitialState = InitialState(),
-        dataSource: DataSource = .live
+        dataSource: DataSource = .live,
+        refreshRequests: RefreshRequests = RefreshRequests()
     ) {
         self.configStore = configStore
         self.dataSource = dataSource
+        self.refreshRequests = refreshRequests
         _showClosed = AppStorage(wrappedValue: true, "showClosed", store: defaults)
         _showRead = AppStorage(wrappedValue: true, "showRead", store: defaults)
         _pullRequestReadMap = CodableAppStorage(
@@ -534,8 +543,14 @@ class PullRequestsViewModel: ObservableObject {
             }
 
             logger.info("Get current user")
-            let fetchedViewer = try await GitHubService.fetchViewer()
-            await MainActor.run { self.viewer = fetchedViewer }
+            let fetchedViewer = try await refreshRequests.fetchViewer()
+            await MainActor.run {
+                // Authentication succeeded. Don't show the old rejection alongside streamed PRs.
+                if case .unauthorized? = self.error as? AppError {
+                    self.error = nil
+                }
+                self.viewer = fetchedViewer
+            }
 
             logger.info("Start fetching notifications")
             let newLastUpdated = Date()
@@ -544,12 +559,9 @@ class PullRequestsViewModel: ObservableObject {
                     byAdding: .day, value: configStore.onStartFetchWeeks * 7 * -1,
                     to: newLastUpdated
                 )!
-            let updatedPullRequestIds = try await GitHubService.fetchUserNotifications(
-                since: since,
-                onNotificationsReceived: {
-                    try await handleReceivedNotifications(notifications: $0, viewer: viewer!)
-                }
-            )
+            let updatedPullRequestIds = try await refreshRequests.fetchNotifications(since) {
+                try await handleReceivedNotifications(notifications: $0, viewer: fetchedViewer)
+            }
 
             logger.info("Start fetching not updated pull requests")
             let staleThreshold = Date().addingTimeInterval(-staleRefreshInterval)
@@ -569,7 +581,7 @@ class PullRequestsViewModel: ObservableObject {
             }.reduce(into: [String: [Int]]()) { repoMap, pullRequest in
                 repoMap[pullRequest.repository.name, default: []].append(pullRequest.number)
             }
-            _ = try await fetchPullRequestMap(repoMap: notUpdatedRepoMap, viewer: viewer!)
+            _ = try await fetchPullRequestMap(repoMap: notUpdatedRepoMap, viewer: fetchedViewer)
 
             await MainActor.run {
                 self.lastUpdated = newLastUpdated
