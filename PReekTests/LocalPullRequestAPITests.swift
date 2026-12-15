@@ -21,7 +21,7 @@
             "https://other.invalid/owner/repo/pull/42", "https://github.com/owner/repo/pull/43",
             "http://github.com/owner/repo/pull/42", "https://github.com/other/repo/pull/42",
         ])
-        func completionRejectsDifferentResponseIdentity(_ returnedURL: String) async throws {
+        func completionRejectsDifferentResponseIdentity(_ returnedURL: String) async {
             await #expect(throws: LocalActionError.self) {
                 try await LocalPullRequestAPI.cleanupState(for: url) { _, _ in
                     response(returnedURL: returnedURL)
@@ -29,7 +29,7 @@
             }
         }
 
-        @Test func completionRejectsDifferentBaseRepository() async throws {
+        @Test func completionRejectsDifferentBaseRepository() async {
             await #expect(throws: LocalActionError.self) {
                 try await LocalPullRequestAPI.cleanupState(for: url) { _, _ in
                     response(repository: "someone/fork")
@@ -37,7 +37,7 @@
             }
         }
 
-        @Test func completionPropagatesUnavailableStatus() async throws {
+        @Test func completionPropagatesUnavailableStatus() async {
             let unavailable = URLError(.userAuthenticationRequired)
             await #expect(throws: unavailable) {
                 try await LocalPullRequestAPI.cleanupState(for: url) { _, _ in throw unavailable }
@@ -45,13 +45,13 @@
         }
 
         @Test(arguments: ["{}", #"{"state":"closed","merged":true}"#])
-        func completionDoesNotGuessFromIncompleteResponses(_ json: String) async throws {
+        func completionDoesNotGuessFromIncompleteResponses(_ json: String) async {
             await #expect(throws: DecodingError.self) {
                 try await LocalPullRequestAPI.cleanupState(for: url) { _, _ in Data(json.utf8) }
             }
         }
 
-        @Test func completionRejectsUnknownState() async throws {
+        @Test func completionRejectsUnknownState() async {
             await #expect(throws: LocalActionError.self) {
                 try await LocalPullRequestAPI.cleanupState(for: url) { _, _ in response(state: "unknown") }
             }

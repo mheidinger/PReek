@@ -20,7 +20,7 @@ struct JiraServiceTests {
         "https://jira.invalid/#fragment", "https://jira.invalid/jira/%2e%2e", "https://jira.invalid/jira%2fother",
         "https://jira.invalid/jira%5cother", "https://jira.invalid:0/jira",
     ])
-    func rejectsUnsafeBaseURLsBeforeSendingCredentials(_ serverURL: String) async throws {
+    func rejectsUnsafeBaseURLsBeforeSendingCredentials(_ serverURL: String) async {
         let fixture = JiraHTTPFixture { _ in
             Issue.record("Unsafe configuration must not send a request")
             return .json("{}")
@@ -34,7 +34,7 @@ struct JiraServiceTests {
         #expect(fixture.requests.isEmpty)
     }
 
-    @Test func rejectsHeaderInjectionAndEmptyQueryWithoutNetwork() async throws {
+    @Test func rejectsHeaderInjectionAndEmptyQueryWithoutNetwork() async {
         let fixture = JiraHTTPFixture { _ in
             Issue.record("Invalid configuration must not send a request")
             return .json("{}")
@@ -53,14 +53,14 @@ struct JiraServiceTests {
         #expect(fixture.requests.isEmpty)
     }
 
-    @Test func connectionRequiresAuthenticatedIdentityNotSearchAccess() async throws {
+    @Test func connectionRequiresAuthenticatedIdentityNotSearchAccess() async {
         let fixture = JiraHTTPFixture { _ in .json(#"{"displayName":"Anonymous"}"#) }
         defer { fixture.close() }
         await #expect(throws: JiraService.ServiceError.unauthorized) { try await fixture.service.testConnection() }
     }
 
     @Test(arguments: [301, 302, 307, 308])
-    func rejectsRedirectResponsesWithoutFollowingLocation(_ status: Int) async throws {
+    func rejectsRedirectResponsesWithoutFollowingLocation(_ status: Int) async {
         let fixture = JiraHTTPFixture { _ in
             JiraHTTPFixture.Response(status: status, body: "", headers: ["Location": "https://sso.invalid/login"])
         }
@@ -206,14 +206,14 @@ struct JiraServiceTests {
         #expect(fixture.requests.count == 2)
     }
 
-    @Test func rejectsPaginationThatDoesNotAdvance() async throws {
+    @Test func rejectsPaginationThatDoesNotAdvance() async {
         let fixture = JiraHTTPFixture { _ in .json(Self.searchPage(start: 0, total: 5, issues: [Self.issueJSON(1)])) }
         defer { fixture.close() }
         await #expect(throws: JiraService.ServiceError.invalidResponse) { try await fixture.service.issues() }
         #expect(fixture.requests.count == 2)
     }
 
-    @Test func rejectsRepeatedPagesEvenWhenOffsetChangesAndTotalMissing() async throws {
+    @Test func rejectsRepeatedPagesEvenWhenOffsetChangesAndTotalMissing() async {
         let fixture = JiraHTTPFixture { request in
             let start = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems!.first { $0.name == "startAt" }!.value!
             return .json(Self.searchPage(start: Int(start)!, total: nil, issues: [Self.issueJSON(1)]))
@@ -239,7 +239,7 @@ struct JiraServiceTests {
         #expect(fixture.requests.count == 3)
     }
 
-    @Test func rejectsPrematureEmptyCommentPageInsteadOfReturningIncompleteContext() async throws {
+    @Test func rejectsPrematureEmptyCommentPageInsteadOfReturningIncompleteContext() async {
         let fixture = JiraHTTPFixture { request in
             if request.url!.path.hasSuffix("/comment") {
                 let start = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems!.first { $0.name == "startAt" }!.value!
@@ -257,7 +257,7 @@ struct JiraServiceTests {
         #expect(fixture.requests.count == 3)
     }
 
-    @Test func rejectsUnsafeIssueKeysBeforeNetwork() async throws {
+    @Test func rejectsUnsafeIssueKeysBeforeNetwork() async {
         let fixture = JiraHTTPFixture { _ in
             Issue.record("Unsafe issue keys must not send a request")
             return .json("{}")
