@@ -181,6 +181,8 @@ class ConfigViewModel: ObservableObject {
                 markApprovedPullRequestsAsRead = parsedData.markApprovedPullRequestsAsRead
                 markMergedPullRequestsAsRead = parsedData.markMergedPullRequestsAsRead
             }
+            // Refresh can start as soon as the import sheet dismisses, before autosave fires.
+            saveSettings()
         } catch {
             logger.error("Failed to decode imported share data: \(error)")
             throw AppError.failedToImportShareData

@@ -1417,7 +1417,7 @@
         }
 
         @Test(arguments: ["http://github.com/o/r/pull/1", "https://github.com/o/r/pull/0", "https://github.com/o/r/pull/2147483648", "https://github.com/o/../pull/1", "https://github.com/o/r/pull/1/extra"])
-        func rejectsUnsafeIdentities(_ value: String) throws {
+        func rejectsUnsafeIdentities(_ value: String) {
             #expect(throws: (any Error).self) { try LocalWorkspaceService.identity(for: #require(URL(string: value))) }
         }
 
